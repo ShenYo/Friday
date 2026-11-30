@@ -48,7 +48,13 @@ deny blocked, while exit 1, exit 127, launch failure, signal termination, and
 timeout failed open. Multiple handlers ran concurrently. A permissive project
 handler did not lift the user-level refusal in the single measured F5 case.
 These observations do not guarantee every consumer installation or Codex
-version; Gemini remains pending, and Windows behavior is unverified. Friday
+version. In a scratch clone of a consumer, `agy` CLI 1.5.20 automatically
+loaded both `AGENTS.md` and `.agents/AGENTS.md` (not `CLAUDE.md`) and
+discovered project Skills under `.agents/skills/` (following depth-1 symlinks
+and honoring `disable-model-invocation: true`), while Friday's project hooks
+(`.agents/hooks/*.sh`) are not wired for `agy` and did not run. Antigravity IDE
+2.36.0 live consumer behavior, Gemini CLI, and Windows behavior remain
+unverified. Friday
 does not discover arbitrary skills or install a consumer's domain workflow.
 
 ## Ownership: managed core, seeds, and overlays

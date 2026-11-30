@@ -96,7 +96,7 @@ Known limits and open work:
 - Adopted so far by two private repositories of the maintainer, `pet_care` and
   Finance; no third consumer yet.
 - The new-machine install has not been replayed by an independent adopter.
-- External-runtime closure: Codex and Gemini behaviour Friday does not verify.
+- External-runtime closure: Codex, Gemini CLI, and Antigravity IDE (2.36.0) behaviour Friday does not verify; `agy` CLI (1.5.20) consumer behaviour is partially observed (loads `AGENTS.md`, `.agents/AGENTS.md`, and project Skills under `.agents/skills/`; project hooks under `.agents/hooks/` are not wired and do not run).
 - The managed-core update bot, so that a Friday release opens the consumer pull
   requests itself: [ShenYo/Friday#7](https://github.com/ShenYo/Friday/issues/7).
 

@@ -520,11 +520,13 @@ agent to report the instruction documents it loaded. Native workspace trust,
 callback delivery, precedence, and other runtime behavior remain
 runtime-specific evidence work. On `agy` CLI 1.5.20 (observed in a scratch
 consumer clone), launching `agy` from the repository root automatically loads
-`AGENTS.md`, `.agents/AGENTS.md`, and project Skills under `.agents/skills/`
-(honoring `disable-model-invocation: true`), but Friday's project hooks
-(`.agents/hooks/*.sh`) are not enforced and do not run. Antigravity IDE 2.36.0
-live consumer behavior and Gemini CLI remain unverified here, so this guide
-intentionally provides no speculative launch command for Gemini CLI.
+`AGENTS.md` and `.agents/AGENTS.md`, and discovers project Skills under
+`.agents/skills/` (honoring `disable-model-invocation: true`; a Skill's
+instructions are not active until it is invoked), while Friday's project hooks
+(`.agents/hooks/*.sh`) are not wired for `agy` and did not run in the probe.
+Antigravity IDE 2.36.0 live consumer behavior and Gemini CLI remain unverified
+here, so this guide intentionally provides no speculative launch command for
+Gemini CLI.
 
 ## Cutting releases from a fork
 

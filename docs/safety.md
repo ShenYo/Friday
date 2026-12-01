@@ -30,11 +30,10 @@ permissive project handler ran alongside the user-level refusal in the measured
 F5 case and did not lift it. These are runtime observations, not a guarantee
 for every version or consumer installation. In a scratch clone of a consumer,
 `agy` CLI 1.5.20 did not run Friday's project hooks
-(`.agents/hooks/guard-collaborative-git.sh`, `.agents/hooks/guard-protected-paths.sh`),
-which are wired only in `.claude/settings.json` and `.codex/hooks.json`, so
-those project guards are not enforced for `agy` (Git hooks under
-`.agents/githooks/` still run via `core.hooksPath`). Antigravity IDE 2.36.0
-live consumer behavior, Gemini CLI, and Windows
+(`.agents/hooks/guard-collaborative-git.sh`, `.agents/hooks/guard-protected-paths.sh`):
+`.claude/settings.json` wires both hooks and `.codex/hooks.json` wires only
+`guard-collaborative-git.sh`, so those project guards are not enforced for `agy`.
+Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and Windows
 behavior remain unverified. This setup is a guardrail, not a security boundary.
 
 The Claude Code hook definitions declare `onFailure: "block"`, because a

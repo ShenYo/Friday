@@ -28,8 +28,13 @@ the tool to run in this measurement; it did not fail closed.** Two handlers ran 
 when both denied, only `PRIMARY_BLOCK` reached the model in that sample. A
 permissive project handler ran alongside the user-level refusal in the measured
 F5 case and did not lift it. These are runtime observations, not a guarantee
-for every version or consumer installation. Gemini remains pending, and Windows
-behavior is unverified. This setup is a guardrail, not a security boundary.
+for every version or consumer installation. In a scratch clone of a consumer,
+`agy` CLI 1.5.20 did not run Friday's project hooks
+(`.agents/hooks/guard-collaborative-git.sh`, `.agents/hooks/guard-protected-paths.sh`):
+`.claude/settings.json` wires both hooks and `.codex/hooks.json` wires only
+`guard-collaborative-git.sh`, so those project guards are not enforced for `agy`.
+Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and Windows
+behavior remain unverified. This setup is a guardrail, not a security boundary.
 
 The Claude Code hook definitions declare `onFailure: "block"`, because a
 failing Claude hook without it fails open silently. Claude handlers under one

@@ -415,8 +415,13 @@ Friday 會 seed 一個 import `.agents/AGENTS.md` 的 root `CLAUDE.md`，但不�
 `GEMINI.md` 或 `setup-ai.sh`。Claude session 是否真的載入了那個 import，屬於
 runtime 行為，本指南無法保證，所以請持續要求 agent 回報它實際載入了哪些
 instruction 文件。原生的 workspace trust、callback 傳遞、優先序，以及其他 runtime 行為，仍屬於各
-runtime 自己要補的證據工作。Gemini CLI 與 `agy` 在這裡仍是 pending，所以
-本指南刻意不為它們提供任何臆測性的啟動指令。
+runtime 自己要補的證據工作。在 `agy` CLI 1.5.20（於 scratch consumer clone 觀測）上，
+從 repository 根目錄啟動 `agy` 會自動載入 `AGENTS.md` 與 `.agents/AGENTS.md`，並找得到
+`.agents/skills/` 下的專案 Skills（遵守 `disable-model-invocation: true`；Skill 的
+instructions 要在被呼叫時才會生效），但 Friday 的專案 hooks（`.agents/hooks/*.sh`）
+並未為 `agy` 接線，在 probe 中沒有執行。Antigravity IDE
+2.36.0 的即時 consumer 行為與 Gemini CLI 在這裡仍屬未驗證，所以本指南刻意不為
+Gemini CLI 提供任何臆測性的啟動指令。
 
 ## 從 fork 發行 release
 

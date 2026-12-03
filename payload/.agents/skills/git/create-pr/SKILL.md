@@ -37,7 +37,18 @@ reviewers or change labels as part of this skill.
 
 1. Draft the title and body solely from the committed branch diff. Use the PR
    template when present. Otherwise include a concise `## Summary`, an
-   optional `## Visual evidence`, and a `## Verification` section.
+   optional `## Visual evidence`, a `## Merge danger` section, and a
+   `## Verification` section:
+   - **Summary**: keep prose brief; for non-trivial changes, include one
+     minimal visual that makes the change clear (a pseudocode or `diff`
+     sketch, a call/component/file tree, or a Mermaid diagram). Skip visuals
+     for trivial edits.
+   - **Merge danger**: state **Door** (`two-way` or `one-way`, with a brief
+     note when one-way or hard to revert) and **Blast radius** (short scope
+     of impact, e.g. `docs-only`, `auth-flow`, `ci-hooks`).
+   - **Verification**: prefer **Before / After** pairs for bug fixes or
+     behavior changes (failing → passing test output, command output, or
+     screenshots).
 2. Mark a checklist item only when its evidence is available. Leave optional
    visual evidence blank when none is needed; do not write `N/A` or an
    explanation. Follow the visual-evidence SOP for any attachment and never

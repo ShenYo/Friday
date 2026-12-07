@@ -3,8 +3,9 @@
 # answer in agy's exit-0 contract.
 #
 # agy CLI 1.5.25 bundled hooks.md ("PreToolUse Contract" and "Error Handling"):
-#   - Pass:  exit 0 with empty stdout (neutral; leaves agy's own approval flow,
-#            plan mode, and sandbox untouched, verified on agy CLI 1.5.25).
+#   - Pass:  exit 0 with empty stdout (neutral; matched the baseline on agy CLI
+#            1.5.25 with machine-level hooks present in every run, and matches
+#            Claude Code and Codex).
 #   - Deny:  exit 0 with {"decision":"deny","reason":"..."} on stdout.
 #   - Any non-zero exit code, missing binary, timeout, or invalid JSON fails
 #     open on agy 1.5.25, so every refusal and internal error here exits 0
@@ -36,7 +37,7 @@ deny() {
   exit 0
 }
 
-for required in cat jq git bash mktemp; do
+for required in cat jq git bash mktemp perl; do
   if ! command -v "$required" >/dev/null 2>&1; then
     deny "required executable unavailable: $required"
   fi
@@ -52,6 +53,7 @@ tool_name=$(printf '%s' "$input" | jq -er '
   if (.toolCall | type) == "object" and (.toolCall.name | type) == "string"
   then .toolCall.name else error("missing toolCall.name") end
 ' 2>/dev/null) || deny "invalid agy hook payload: missing toolCall.name"
+[ -n "$tool_name" ] || deny "invalid agy hook payload: missing toolCall.name"
 
 if [ "$tool_name" != "run_command" ]; then
   pass
@@ -76,10 +78,35 @@ cwd=$(printf '%s' "$input" | jq -er '
 
 [ -d "$cwd" ] || deny "hook payload cwd does not exist: $cwd"
 
-adapter_dir=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd) \
-  || deny "unable to resolve adapter directory"
+printf '%s' "$input" | jq -e '
+  (.toolCall.args | has("Cwd") | not) or
+  .toolCall.args.Cwd == null or
+  .toolCall.args.Cwd == "" or
+  ((.toolCall.args.Cwd | type) == "string" and ((.toolCall.args.Cwd | explode | any(. == 0)) | not))
+' >/dev/null 2>&1 || deny "invalid agy run_command payload: Cwd must be a string without NUL"
 
-bash_payload=$(jq -cn --arg cmd "$command_line" --arg cwd "$cwd" \
+arg_cwd=$(printf '%s' "$input" | jq -r '
+  if (.toolCall.args.Cwd | type) == "string" then .toolCall.args.Cwd else "" end
+' 2>/dev/null) || deny "invalid agy run_command payload: unable to extract Cwd"
+
+if [ -n "$arg_cwd" ]; then
+  case "$arg_cwd" in
+    /*) effective_cwd="$arg_cwd" ;;
+    *)  effective_cwd="$cwd/$arg_cwd" ;;
+  esac
+else
+  effective_cwd="$cwd"
+fi
+
+effective_cwd=$(cd "$effective_cwd" 2>/dev/null && pwd) \
+  || deny "hook payload cwd does not exist: $effective_cwd"
+
+script_path=$(perl -MCwd=abs_path -e 'my $p = abs_path($ARGV[0]); exit 1 unless defined $p; print $p' -- "${BASH_SOURCE[0]:-$0}" 2>/dev/null) \
+  || deny "unable to resolve adapter path"
+adapter_dir=$(dirname "$script_path")
+[ -d "$adapter_dir" ] || deny "unable to resolve adapter directory"
+
+bash_payload=$(jq -cn --arg cmd "$command_line" --arg cwd "$effective_cwd" \
   '{tool_name:"Bash",cwd:$cwd,tool_input:{command:$cmd}}') \
   || deny "unable to build guard payload"
 
@@ -104,23 +131,22 @@ run_guard_with_timeout() {
   printf '%s' "$bash_payload" >"$in_file"
 
   (
-    cd "$cwd" || exit 1
-    exec bash "$guard_path" <"$in_file"
+    cd "$effective_cwd" || exit 1
+    exec perl -e 'setpgrp(0, 0) or die $!; exec @ARGV' -- bash "$guard_path" <"$in_file"
   ) >"$out_file" 2>&1 &
   guard_pid=$!
 
   (
+    spid=""
+    trap 'if [ -n "$spid" ]; then kill -TERM "$spid" 2>/dev/null || true; fi; exit 0' TERM INT
     sleep "$rem" &
     spid=$!
-    trap 'kill -TERM "$spid" 2>/dev/null || true; exit 0' TERM INT
     wait "$spid" 2>/dev/null || exit 0
     if kill -0 "$guard_pid" 2>/dev/null; then
       : >"$flag_file"
-      pkill -TERM -P "$guard_pid" 2>/dev/null || true
-      kill -TERM "$guard_pid" 2>/dev/null || true
+      kill -TERM -- -"$guard_pid" 2>/dev/null || kill -TERM "$guard_pid" 2>/dev/null || true
       sleep 1
-      pkill -KILL -P "$guard_pid" 2>/dev/null || true
-      kill -KILL "$guard_pid" 2>/dev/null || true
+      kill -KILL -- -"$guard_pid" 2>/dev/null || kill -KILL "$guard_pid" 2>/dev/null || true
     fi
   ) </dev/null >/dev/null 2>&1 &
   watcher_pid=$!

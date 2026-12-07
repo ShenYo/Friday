@@ -18,7 +18,7 @@ and a file it does not name fails the tools. There are three kinds of file:
 | Kind | Which files | Rule |
 | --- | --- | --- |
 | **Managed core** | nineteen files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
-| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
+| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh` | Friday never touches them and never lists them. |
 
 The runtime hook links and the `.claude/skills/<name>` links are made in each
@@ -109,6 +109,7 @@ CLAUDE.md                                    root pointer for Claude Code
 .agents/AGENTS.md                            shared policy router
 .agents/model-routing.md                     tier-to-model table
 .agents/protected-paths.conf                 protected-paths list (empty seed)
+.agents/auto-merge                           auto-merge opt-out seed (on)
 .gitignore                                   temporary-file ignore rule
 .claude/settings.json                        Claude PreToolUse wiring
 .claude/hooks/guard-collaborative-git.sh     generated symlink to the guard
@@ -116,6 +117,8 @@ CLAUDE.md                                    root pointer for Claude Code
 .claude/skills/<name>                        generated symlinks to .agents/skills
 .codex/hooks.json                            Codex PreToolUse runtime seed
 .codex/hooks/guard-collaborative-git.sh      generated symlink to the guard
+.github/workflows/friday-behind.yml          weekly behind-notice workflow seed
+.github/rulesets/main.json                   default-branch ruleset seed
 ```
 
 The blank-repository Codex seed has exactly one collaborative handler and

@@ -8,10 +8,11 @@
 Use these rules before the **Commander** (the main session) hands work to a
 subagent. Tasks map to a **tier**, never to a model name. The consumer-owned
 [`../model-routing.md`](../model-routing.md) is the only place tiers map to
-vendor models and efforts. If `.agents/model-routing.md` is missing, copy it
-from
-[Friday](https://github.com/ShenYo/Friday/blob/main/payload/.agents/model-routing.md)
-in a reviewed commit, and until then use the Commander's own CLI defaults.
+vendor models and efforts. If `.agents/model-routing.md` is missing, copy
+`payload/.agents/model-routing.md` from the Friday release tag recorded in
+`.friday-lock.json` in a reviewed commit. Until the seed is restored, the
+Commander asks the user which model and effort to use for each tier it needs;
+review and verification are never dispatched on a guessed tier.
 
 ## Tiers
 
@@ -159,7 +160,11 @@ A writer runs in its own worktree with edits allowed; a reviewer or verifier
 that runs tests or writes mutants runs the same way in its own worktree or
 throwaway copy, integrating nothing. A pure reader runs read-only with no
 worktree. Look up `<model>`, `<effort>`, and `<display name>` in
-[`../model-routing.md`](../model-routing.md).
+[`../model-routing.md`](../model-routing.md) (or ask the user if that seed is
+missing; never guess a tier for review or verification). Build `<copy>` from
+the head commit being verified (for example,
+`git archive <head> | tar -x -C <copy>`), never from the base commit with the
+diff supplied only in the brief.
 
 ```sh
 # Claude Code headless writer in its own Git worktree:
@@ -185,7 +190,12 @@ agy --model '<display name>' --mode plan -p="$(cat <brief>)"
 ```
 
 Claude writers and test-running verifiers use `--permission-mode auto`
-because `acceptEdits` denies shell commands in `-p`. Codex `exec` runs with
+because `acceptEdits` denies shell commands in `-p`. Because `auto` modes keep
+the caller's filesystem and network access, on repository content the user
+does not trust run these agents interactively (with approval prompts) instead
+of `-p` in `auto` mode, or in a sandbox the runtime provides
+(`codex exec --sandbox workspace-write` already confines writes). Codex `exec`
+runs with
 no network (`gh` fails), so for a Codex reviewer the Commander puts the PR's
 CI state and diff (or the commit range in `<copy>`) into the brief. It is
 UNVERIFIED whether `agy` forwards `TMPDIR` to the shell that runs commands

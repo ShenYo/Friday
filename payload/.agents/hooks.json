@@ -1,0 +1,16 @@
+{
+  "friday-guards": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}\"; export PATH; for required in git bash; do if ! command -v \"$required\" >/dev/null 2>&1; then printf '{\"decision\":\"deny\",\"reason\":\"required executable unavailable: %s\"}\\n' \"$required\"; exit 0; fi; done; repo_root=\"$(git rev-parse --show-toplevel 2>/dev/null)\" || { printf '{\"decision\":\"deny\",\"reason\":\"unable to resolve the Git repository root.\"}\\n'; exit 0; }; adapter_path=\"$repo_root/.agents/hooks/agy-pretool-adapter.sh\"; if [ ! -f \"$adapter_path\" ] || [ ! -r \"$adapter_path\" ]; then printf '{\"decision\":\"deny\",\"reason\":\"required adapter unavailable: %s\"}\\n' \"$adapter_path\"; exit 0; fi; exec bash \"$adapter_path\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

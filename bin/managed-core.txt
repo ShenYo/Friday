@@ -15,6 +15,7 @@
 .agents/hooks/check-collaborative-git.sh
 .agents/hooks/guard-collaborative-git.sh
 .agents/hooks/guard-protected-paths.sh
+.agents/hooks/agy-pretool-adapter.sh
 .agents/githooks/pre-commit
 .agents/githooks/commit-msg
 .agents/githooks/pre-push
@@ -34,5 +35,6 @@
 !.gitignore
 !.claude/settings.json
 !.codex/hooks.json
+!.agents/hooks.json
 !.github/workflows/friday-behind.yml
 !.github/rulesets/main.json

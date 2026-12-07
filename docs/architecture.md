@@ -17,8 +17,8 @@ and a file it does not name fails the tools. There are three kinds of file:
 
 | Kind | Which files | Rule |
 | --- | --- | --- |
-| **Managed core** | seventeen files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, the two guards and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
-| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/protected-paths.conf`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
+| **Managed core** | nineteen files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
+| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh` | Friday never touches them and never lists them. |
 
 The runtime hook links and the `.claude/skills/<name>` links are made in each
@@ -59,17 +59,19 @@ does not discover arbitrary skills or install a consumer's domain workflow.
 
 ## Ownership: managed core, seeds, and overlays
 
-The managed core is exact: existing consumers compare these seventeen files
+The managed core is exact: existing consumers compare these nineteen files
 byte-for-byte with their reviewed Friday version.
 
 ```
 .agents/docs/agent-rules.md
+.agents/docs/dispatch.md
 .agents/docs/testing.md
 .agents/docs/scratch-files.md
 .agents/docs/git-guideline/git-commit.md
 .agents/docs/git-guideline/pr-evidence.md
 .agents/docs/git-guideline/safety-boundary.md
 .agents/bin/setup.sh
+.agents/bin/check-auto-merge
 .agents/hooks/check-collaborative-git.sh
 .agents/hooks/guard-collaborative-git.sh
 .agents/hooks/guard-protected-paths.sh
@@ -105,6 +107,7 @@ managed core. Existing consumers reconcile them manually:
 AGENTS.md                                    root pointer
 CLAUDE.md                                    root pointer for Claude Code
 .agents/AGENTS.md                            shared policy router
+.agents/model-routing.md                     tier-to-model table
 .agents/protected-paths.conf                 protected-paths list (empty seed)
 .gitignore                                   temporary-file ignore rule
 .claude/settings.json                        Claude PreToolUse wiring

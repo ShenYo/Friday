@@ -8,7 +8,10 @@
 Use these rules before handing work to a subagent. Tasks map to a **tier**,
 never to a model name. The consumer-owned
 [`../model-routing.md`](../model-routing.md) is the only place tiers map to
-vendor models and efforts.
+vendor models and efforts. If `.agents/model-routing.md` is missing, copy it
+from
+[Friday](https://github.com/ShenYo/Friday/blob/main/payload/.agents/model-routing.md)
+in a reviewed commit, and until then use the Commander's own CLI defaults.
 
 ## Tiers
 
@@ -157,7 +160,9 @@ worktree. Look up `<model>`, `<effort>`, and `<display name>` in
 [`../model-routing.md`](../model-routing.md).
 
 ```sh
-# Claude Code headless (pure reader drops cd <copy> and --permission-mode acceptEdits):
+# Claude Code headless writer in its own Git worktree:
+cd <worktree> && claude -p --model <model> --effort <effort> --permission-mode acceptEdits "$(cat <brief>)"
+# Claude Code headless verifier running tests in a throwaway copy (pure reader drops cd <copy> and --permission-mode acceptEdits):
 cd <copy> && claude -p --model <model> --effort <effort> --permission-mode acceptEdits "$(cat <brief>)"
 
 # Codex CLI writer in its own Git worktree:

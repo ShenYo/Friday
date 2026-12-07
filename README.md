@@ -20,7 +20,9 @@
   are not supported: CI also runs the test suites on ubuntu, but that is not a
   support promise.
 - **Prerequisites.** Git, Bash and `jq` (`friday-propagate` also needs `gh`,
-  authenticated, with push access to each consumer, to open pull requests).
+  authenticated, with push access to each consumer, to open pull requests;
+  the `agy` hook adapter also needs `cat`, `mktemp`, and `perl`, and denies
+  every `agy` `run_command` if any required tool is missing).
   The test suites pass under Bash 3.2, which macOS ships,
   and under Bash 5.
 - **What you can rely on.** Releases are versioned `vMAJOR.MINOR.PATCH`, but

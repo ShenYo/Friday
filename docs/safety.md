@@ -28,11 +28,18 @@ the tool to run in this measurement; it did not fail closed.** Two handlers ran 
 when both denied, only `PRIMARY_BLOCK` reached the model in that sample. A
 permissive project handler ran alongside the user-level refusal in the measured
 F5 case and did not lift it. These are runtime observations, not a guarantee
-for every version or consumer installation. In a scratch clone of a consumer,
-`agy` CLI 1.5.20 did not run Friday's project hooks
-(`.agents/hooks/guard-collaborative-git.sh`, `.agents/hooks/guard-protected-paths.sh`):
-`.claude/settings.json` wires both hooks and `.codex/hooks.json` wires only
-`guard-collaborative-git.sh`, so those project guards are not enforced for `agy`.
+for every version or consumer installation. For `agy` CLI (`1.5.25`), the
+consumer-owned `.agents/hooks.json` seed wires `PreToolUse` on `run_command` to
+the managed-core adapter
+[`.agents/hooks/agy-pretool-adapter.sh`](../payload/.agents/hooks/agy-pretool-adapter.sh),
+which translates `agy`'s payload and runs both
+`.agents/hooks/guard-collaborative-git.sh` and
+`.agents/hooks/guard-protected-paths.sh` in the payload's `cwd`, turning every
+refusal or internal error into exit `0` with `{"decision":"deny",...}`.
+**`agy` CLI `1.5.25` fails open on user and workspace hook failures**: a
+missing or non-executable adapter, broken `jq`, unexpected non-zero exit before
+printing JSON, or hitting the 30 s hook timeout allows the tool call to run.
+Only `run_command` is wired; `agy` file-editing tools are not covered yet.
 Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and Windows
 behavior remain unverified. This setup is a guardrail, not a security boundary.
 
@@ -55,8 +62,10 @@ rather than something an agent drifts into.
 refuses agent writes to paths a project lists in `.agents/protected-paths.conf`
 (one shell glob per line; `append-only ` allows creating a path but never
 changing it). The seed ships with no entries, so nothing is protected until the
-consumer adds some. It runs for Claude Code only, before Bash and before
-`Write`, `Edit`, `MultiEdit` and `NotebookEdit`. Each target is judged by the
+consumer adds some. It runs for Claude Code (before Bash and before
+`Write`, `Edit`, `MultiEdit` and `NotebookEdit`) and for `agy` CLI `run_command`
+(through `.agents/hooks.json` and `.agents/hooks/agy-pretool-adapter.sh`; `agy`
+file-editing tools are not covered yet). Each target is judged by the
 project that owns it, the nearest ancestor holding a `.git`, so a session whose
 working directory moved into another repository still applies the right list.
 Its launcher falls back to the session project (`CLAUDE_PROJECT_DIR`) only when

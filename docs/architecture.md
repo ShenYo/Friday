@@ -18,7 +18,7 @@ and a file it does not name fails the tools. There are three kinds of file:
 | Kind | Which files | Rule |
 | --- | --- | --- |
 | **Managed core** | seventeen files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, the two guards and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
-| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/protected-paths.conf`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
+| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/protected-paths.conf`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh` | Friday never touches them and never lists them. |
 
 The runtime hook links and the `.claude/skills/<name>` links are made in each
@@ -48,13 +48,18 @@ deny blocked, while exit 1, exit 127, launch failure, signal termination, and
 timeout failed open. Multiple handlers ran concurrently. A permissive project
 handler did not lift the user-level refusal in the single measured F5 case.
 These observations do not guarantee every consumer installation or Codex
-version. In a scratch clone of a consumer, `agy` CLI 1.5.20 automatically
-loaded both `AGENTS.md` and `.agents/AGENTS.md` (not `CLAUDE.md`) and
-discovered project Skills under `.agents/skills/` (following depth-1 symlinks
-and honoring `disable-model-invocation: true`), while Friday's project hooks
-(`.agents/hooks/*.sh`) are not wired for `agy` and did not run. Antigravity IDE
-2.36.0 live consumer behavior, Gemini CLI, and Windows behavior remain
-unverified. Friday
+version. In a scratch clone of a consumer, `agy` CLI (`1.5.20`–`1.5.25`)
+automatically loaded both `AGENTS.md` and `.agents/AGENTS.md` (not `CLAUDE.md`)
+and discovered project Skills under `.agents/skills/` (following depth-1
+symlinks and honoring `disable-model-invocation: true`). For project hooks, the
+consumer-owned `.agents/hooks.json` seed wires `PreToolUse` on `run_command` to
+the managed-core `.agents/hooks/agy-pretool-adapter.sh` (read in place without
+extra symlinks from `setup.sh`), which runs both `guard-collaborative-git.sh`
+and `guard-protected-paths.sh` and returns exit `0` JSON `allow`/`deny`. On
+`agy` CLI `1.5.25`, hook execution failures (a missing adapter, broken `jq`,
+non-zero exit, or a 30 s timeout) fail open, and `agy` file-editing tools are
+not covered yet. Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and
+Windows behavior remain unverified. Friday
 does not discover arbitrary skills or install a consumer's domain workflow.
 
 ## Ownership: managed core, seeds, and overlays
@@ -73,6 +78,7 @@ byte-for-byte with their reviewed Friday version.
 .agents/hooks/check-collaborative-git.sh
 .agents/hooks/guard-collaborative-git.sh
 .agents/hooks/guard-protected-paths.sh
+.agents/hooks/agy-pretool-adapter.sh
 .agents/githooks/pre-commit
 .agents/githooks/commit-msg
 .agents/githooks/pre-push
@@ -113,6 +119,7 @@ CLAUDE.md                                    root pointer for Claude Code
 .claude/skills/<name>                        generated symlinks to .agents/skills
 .codex/hooks.json                            Codex PreToolUse runtime seed
 .codex/hooks/guard-collaborative-git.sh      generated symlink to the guard
+.agents/hooks.json                           agy PreToolUse runtime seed (run_command)
 ```
 
 The blank-repository Codex seed has exactly one collaborative handler and

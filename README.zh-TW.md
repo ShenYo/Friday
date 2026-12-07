@@ -76,7 +76,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 - 只有一位維護者，尚未指定備援維護者（見[生命週期治理](./docs/releases.md#lifecycle-governance-b06)）。
 - 目前只有維護者自己的兩個私有 repository（`pet_care` 與 Finance）採用；還沒有第三個 consumer。
 - 新機器安裝尚未由獨立的採用者 replay 過。
-- External-runtime 的收尾：Codex 僅有有限的量測（Codex 0.166.0 hook probes），尚未跨各 consumer 安裝與版本驗證；Friday 尚未驗證 Gemini CLI 與 Antigravity IDE（2.36.0）行為；`agy` CLI（1.5.20）在 consumer 裡的行為已部分觀測（會載入 `AGENTS.md` 與 `.agents/AGENTS.md`，並找得到 `.agents/skills/` 下的專案 Skills；`.agents/hooks/` 下的專案 hooks 未為 `agy` 接線，在 probe 中沒有執行）。
+- External-runtime 的收尾：Codex 僅有有限的量測（Codex 0.166.0 hook probes），尚未跨各 consumer 安裝與版本驗證；Friday 尚未驗證 Gemini CLI 與 Antigravity IDE（2.36.0）行為；`agy` CLI（`1.5.25`）會載入 `AGENTS.md` 與 `.agents/AGENTS.md`、找得到 `.agents/skills/` 下的專案 Skills，並透過 `.agents/hooks.json` 與 `.agents/hooks/agy-pretool-adapter.sh` 將 `run_command` 接到兩支專案 guard（未發行；`agy` 的檔案編輯工具尚未涵蓋，且 `1.5.25` 在 hook 錯誤或逾時會 fail open）。
 - managed-core 更新 bot，讓 Friday 發行時自動向 consumer 開 pull request：
   [ShenYo/Friday#7](https://github.com/ShenYo/Friday/issues/7)。
 

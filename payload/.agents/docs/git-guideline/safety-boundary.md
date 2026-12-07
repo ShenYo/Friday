@@ -325,8 +325,11 @@ review and trust its pinned hash before relying on it. Handler ordering,
 concurrency, and fail-closed behavior under hook error are verified only where
 a project records that evidence. On `agy` CLI `1.5.25`, `.agents/hooks.json`
 and `.agents/hooks/agy-pretool-adapter.sh` run both project guards for
-`run_command` (hook errors and timeouts fail open on `1.5.25`); other `agy`
-tools, Antigravity IDE, and Gemini CLI remain unverified. These hooks are
+`run_command` (hook failures before valid JSON is printed — such as a missing,
+disabled, or invalid `.agents/hooks.json`, or a launcher shell failure — fail
+open on `1.5.25`); only `run_command` is guarded; every other `agy` tool,
+including any that sends input to a running command, is not. Antigravity IDE
+and Gemini CLI remain unverified. These hooks are
 guardrails against mistakes, not a security boundary: where a hard boundary is
 needed, use the runtime's own approval controls, branch protection, and
 least-privilege credentials.

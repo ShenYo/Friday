@@ -96,7 +96,7 @@ Known limits and open work:
 - Adopted so far by two private repositories of the maintainer, `pet_care` and
   Finance; no third consumer yet.
 - The new-machine install has not been replayed by an independent adopter.
-- External-runtime closure: Codex has limited measurements (the Codex 0.166.0 hook probes) but is not verified across consumer installs and versions; Gemini CLI and Antigravity IDE (2.36.0) behaviour Friday does not verify; `agy` CLI (`1.5.25`) loads `AGENTS.md` and `.agents/AGENTS.md`, discovers project Skills under `.agents/skills/`, and wires `run_command` to both project guards via `.agents/hooks.json` and `.agents/hooks/agy-pretool-adapter.sh` (unreleased; `agy` file-editing tools are not covered yet, and hook errors or timeouts fail open on `1.5.25`).
+- External-runtime closure: Codex has limited measurements (the Codex 0.166.0 hook probes) but is not verified across consumer installs and versions; Gemini CLI and Antigravity IDE (2.36.0) behaviour Friday does not verify; `agy` CLI (`1.5.20`–`1.5.25`) loads `AGENTS.md` and `.agents/AGENTS.md` and discovers project Skills under `.agents/skills/`, and on `1.5.25` wires `run_command` to both project guards via `.agents/hooks.json` and `.agents/hooks/agy-pretool-adapter.sh` (unreleased; only `run_command` is guarded; every other `agy` tool, including any that sends input to a running command, is not; hook failures before valid JSON is printed, such as a missing or invalid `.agents/hooks.json` or a launcher shell failure, fail open on `1.5.25`).
 - The managed-core update bot, so that a Friday release opens the consumer pull
   requests itself: [ShenYo/Friday#7](https://github.com/ShenYo/Friday/issues/7).
 

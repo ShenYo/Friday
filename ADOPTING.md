@@ -518,14 +518,16 @@ generate `GEMINI.md` or `setup-ai.sh`. Whether a Claude session actually loaded
 the import is runtime behavior this guide cannot guarantee, so keep asking the
 agent to report the instruction documents it loaded. Native workspace trust,
 callback delivery, precedence, and other runtime behavior remain
-runtime-specific evidence work. On `agy` CLI `1.5.25` (observed in a scratch
+runtime-specific evidence work. On `agy` CLI `1.5.20`–`1.5.25` (observed in a scratch
 consumer clone), launching `agy` from the repository root automatically loads
-`AGENTS.md` and `.agents/AGENTS.md`, discovers project Skills under
+`AGENTS.md` and `.agents/AGENTS.md` and discovers project Skills under
 `.agents/skills/` (honoring `disable-model-invocation: true`; a Skill's
-instructions are not active until it is invoked), and runs both project guards
-on `run_command` via `.agents/hooks.json` and
-`.agents/hooks/agy-pretool-adapter.sh` (hook errors or timeouts fail open on
-`1.5.25`, and `agy` file-editing tools are not covered yet).
+instructions are not active until it is invoked); on `1.5.25` it also runs both
+project guards on `run_command` via `.agents/hooks.json` and
+`.agents/hooks/agy-pretool-adapter.sh` (only `run_command` is guarded; every
+other `agy` tool, including any that sends input to a running command, is not;
+hook failures before valid JSON is printed, such as a missing or invalid
+`.agents/hooks.json` or a launcher shell failure, fail open on `1.5.25`).
 Antigravity IDE 2.36.0 live consumer behavior and Gemini CLI remain unverified
 here, so this guide intentionally provides no speculative launch command for
 Gemini CLI.

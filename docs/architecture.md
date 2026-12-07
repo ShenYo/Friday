@@ -17,7 +17,7 @@ and a file it does not name fails the tools. There are three kinds of file:
 
 | Kind | Which files | Rule |
 | --- | --- | --- |
-| **Managed core** | seventeen files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, the two guards and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
+| **Managed core** | nineteen files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
 | **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/protected-paths.conf`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh` | Friday never touches them and never lists them. |
 
@@ -54,17 +54,20 @@ and discovered project Skills under `.agents/skills/` (following depth-1
 symlinks and honoring `disable-model-invocation: true`). For project hooks, the
 consumer-owned `.agents/hooks.json` seed wires `PreToolUse` on `run_command` to
 the managed-core `.agents/hooks/agy-pretool-adapter.sh` (read in place without
-extra symlinks from `setup.sh`), which runs both `guard-collaborative-git.sh`
-and `guard-protected-paths.sh` and returns exit `0` JSON `allow`/`deny`. On
-`agy` CLI `1.5.25`, hook execution failures (a missing adapter, broken `jq`,
-non-zero exit, or a 30 s timeout) fail open, and `agy` file-editing tools are
-not covered yet. Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and
+extra symlinks from `setup.sh`), which runs the adjacent
+`guard-collaborative-git.sh` and `guard-protected-paths.sh` under a 25 s
+deadline and returns exit `0` with empty stdout on pass or exit `0` JSON `deny`
+on refusal or error. On `agy` CLI `1.5.25`, hook failures before valid JSON is
+printed (a missing, disabled, or invalid `.agents/hooks.json`, or a launcher
+shell failure) fail open; only `run_command` is guarded; every other `agy`
+tool, including any that sends input to a running command, is not.
+Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and
 Windows behavior remain unverified. Friday
 does not discover arbitrary skills or install a consumer's domain workflow.
 
 ## Ownership: managed core, seeds, and overlays
 
-The managed core is exact: existing consumers compare these seventeen files
+The managed core is exact: existing consumers compare these nineteen files
 byte-for-byte with their reviewed Friday version.
 
 ```
@@ -75,6 +78,7 @@ byte-for-byte with their reviewed Friday version.
 .agents/docs/git-guideline/pr-evidence.md
 .agents/docs/git-guideline/safety-boundary.md
 .agents/bin/setup.sh
+.agents/bin/check-auto-merge
 .agents/hooks/check-collaborative-git.sh
 .agents/hooks/guard-collaborative-git.sh
 .agents/hooks/guard-protected-paths.sh

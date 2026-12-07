@@ -32,14 +32,20 @@ for every version or consumer installation. For `agy` CLI (`1.5.25`), the
 consumer-owned `.agents/hooks.json` seed wires `PreToolUse` on `run_command` to
 the managed-core adapter
 [`.agents/hooks/agy-pretool-adapter.sh`](../payload/.agents/hooks/agy-pretool-adapter.sh),
-which translates `agy`'s payload and runs both
-`.agents/hooks/guard-collaborative-git.sh` and
-`.agents/hooks/guard-protected-paths.sh` in the payload's `cwd`, turning every
-refusal or internal error into exit `0` with `{"decision":"deny",...}`.
-**`agy` CLI `1.5.25` fails open on user and workspace hook failures**: a
-missing or non-executable adapter, broken `jq`, unexpected non-zero exit before
-printing JSON, or hitting the 30 s hook timeout allows the tool call to run.
-Only `run_command` is wired; `agy` file-editing tools are not covered yet.
+which runs the adjacent `.agents/hooks/guard-collaborative-git.sh` and
+`.agents/hooks/guard-protected-paths.sh` in the payload's `cwd` under a 25 s
+total deadline (below `agy`'s 30 s hook timeout). On a pass it exits `0` with
+empty stdout (verified on `agy` CLI `1.5.25` to leave `agy`'s own approval
+flow, plan mode, and sandbox untouched, whereas `{}` denies and `ask` adds
+prompts); on every refusal or internal error (including broken `jq`, missing
+or non-absolute `cwd`, disallowed control characters, or guard timeout) it
+exits `0` with `{"decision":"deny",...}`.
+**`agy` CLI `1.5.25` fails open on user and workspace hook errors that prevent
+valid JSON from being printed**: a missing, disabled, or invalid
+`.agents/hooks.json`, or a launcher/shell failure before JSON is emitted,
+allows the tool call to run (a missing or unreadable adapter is denied by the
+seed launcher). Only `run_command` is guarded; every other `agy` tool,
+including any that sends input to a running command, is not.
 Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and Windows
 behavior remain unverified. This setup is a guardrail, not a security boundary.
 
@@ -64,11 +70,12 @@ refuses agent writes to paths a project lists in `.agents/protected-paths.conf`
 changing it). The seed ships with no entries, so nothing is protected until the
 consumer adds some. It runs for Claude Code (before Bash and before
 `Write`, `Edit`, `MultiEdit` and `NotebookEdit`) and for `agy` CLI `run_command`
-(through `.agents/hooks.json` and `.agents/hooks/agy-pretool-adapter.sh`; `agy`
-file-editing tools are not covered yet). Each target is judged by the
+(through `.agents/hooks.json` and `.agents/hooks/agy-pretool-adapter.sh`; only
+`run_command` is guarded; every other `agy` tool, including any that sends
+input to a running command, is not). Each target is judged by the
 project that owns it, the nearest ancestor holding a `.git`, so a session whose
 working directory moved into another repository still applies the right list.
-Its launcher falls back to the session project (`CLAUDE_PROJECT_DIR`) only when
+The Claude Code launcher falls back to the session project (`CLAUDE_PROJECT_DIR`) only when
 the working directory is an unrelated repository; a linked worktree of the same
 repository on a branch without the guard still fails closed, and so does a
 session project that is not a repository or has no guard. The Write-class

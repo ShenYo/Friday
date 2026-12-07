@@ -401,6 +401,17 @@ else
   fail "seed launcher quote/backslash path failed (rc=$rc, out=$out)"
 fi
 
+# A launcher that denies without reading its input breaks the writer's pipe;
+# a large payload makes that certain on every platform.
+big_cmd=$(head -c 200000 /dev/zero | tr '\0' a)
+out=$(cd "$missing_adapter/.agents" && agy_run_payload "$missing_adapter" "$big_cmd" | /bin/sh -c "$launcher_cmd" 2>&1)
+rc=$?
+if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ]; then
+  ok "seed launcher reads its whole input before denying"
+else
+  fail "seed launcher denies without reading its input (rc=$rc, out=$out)"
+fi
+
 # 17. toolCall.args.Cwd resolution and validation
 abs_docs_json=$(jq -cn --arg p "$repo/docs" '$p')
 expect_deny "denies protected write via absolute args.Cwd and .." "$hook_cwd" \

@@ -323,7 +323,10 @@ receives the refs or the staged content -- or accepted as instruction-only.
 The Codex hook is a non-managed project runtime seed, not managed-core content;
 review and trust its pinned hash before relying on it. Handler ordering,
 concurrency, and fail-closed behavior under hook error are verified only where
-a project records that evidence. Gemini remains pending. These hooks are
+a project records that evidence. On `agy` CLI `1.5.25`, `.agents/hooks.json`
+and `.agents/hooks/agy-pretool-adapter.sh` run both project guards for
+`run_command` (hook errors and timeouts fail open on `1.5.25`); other `agy`
+tools, Antigravity IDE, and Gemini CLI remain unverified. These hooks are
 guardrails against mistakes, not a security boundary: where a hard boundary is
 needed, use the runtime's own approval controls, branch protection, and
 least-privilege credentials.

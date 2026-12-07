@@ -132,7 +132,7 @@ run_guard_with_timeout() {
 
   (
     cd "$effective_cwd" || exit 1
-    exec perl -e 'setpgrp(0, 0) or die $!; exec @ARGV' -- bash "$guard_path" <"$in_file"
+    exec perl -e 'setpgrp(0, 0) or die $!; exec { $ARGV[0] } @ARGV or die $!' -- bash "$guard_path" <"$in_file"
   ) >"$out_file" 2>&1 &
   guard_pid=$!
 

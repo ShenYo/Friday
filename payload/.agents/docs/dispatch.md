@@ -161,9 +161,11 @@ worktree. Look up `<model>`, `<effort>`, and `<display name>` in
 
 ```sh
 # Claude Code headless writer in its own Git worktree:
-cd <worktree> && claude -p --model <model> --effort <effort> --permission-mode acceptEdits "$(cat <brief>)"
-# Claude Code headless verifier running tests in a throwaway copy (pure reader drops cd <copy> and --permission-mode acceptEdits):
-cd <copy> && claude -p --model <model> --effort <effort> --permission-mode acceptEdits "$(cat <brief>)"
+cd <worktree> && claude -p --model <model> --effort <effort> --permission-mode auto "$(cat <brief>)"
+# Claude Code headless verifier running tests in a throwaway copy:
+cd <copy> && claude -p --model <model> --effort <effort> --permission-mode auto "$(cat <brief>)"
+# Claude Code headless pure reader (explicit read-only mode):
+claude -p --model <model> --effort <effort> --permission-mode plan "$(cat <brief>)"
 
 # Codex CLI writer in its own Git worktree:
 codex exec -C <worktree> --sandbox workspace-write -m <model> -c model_reasoning_effort=<effort> "$(cat <brief>)"
@@ -173,10 +175,20 @@ codex exec -C <copy> --skip-git-repo-check --sandbox workspace-write -m <model> 
 codex exec --ephemeral --sandbox read-only -m <model> -c model_reasoning_effort=<effort> "$(cat <brief>)"
 
 # agy writer (attach the prompt as -p=, or agy takes the next flag as the prompt):
-cd <worktree> && agy --model '<display name>' --mode accept-edits -p="$(cat <brief>)"
-# agy verifier running tests in a throwaway copy (TMPDIR inside copy for mktemp; pure reader drops cd <copy>, TMPDIR, and --mode):
+cd <worktree> && agy --model '<display name>' --mode auto -p="$(cat <brief>)"
+# agy verifier running tests in a throwaway copy (TMPDIR inside copy for mktemp):
 cd <copy> && mkdir -p .tmp && TMPDIR="$PWD/.tmp" agy --model '<display name>' --mode auto -p="$(cat <brief>)"
+# agy pure reader (explicit read-only mode):
+agy --model '<display name>' --mode plan -p="$(cat <brief>)"
 ```
+
+Claude writers and test-running verifiers use `--permission-mode auto`
+because `acceptEdits` denies shell commands in `-p`. Codex `exec` runs with
+no network (`gh` fails), so for a Codex reviewer the Commander puts the PR's
+CI state and diff (or the commit range in `<copy>`) into the brief. It is
+UNVERIFIED whether `agy` forwards `TMPDIR` to the shell that runs commands
+(a long-lived `agy --hub` may run them), so the brief must also tell the
+agent to `export TMPDIR=<copy>/.tmp` itself before running tests.
 
 ## Keeping models current
 

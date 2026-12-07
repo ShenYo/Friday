@@ -5,8 +5,8 @@
 > `escalation` 須先徵得使用者同意、每個寫入 subagent 獨立一個 worktree 與互斥路徑、
 > brief 標頭與回報契約。模型名稱只寫在專案自有的 `.agents/model-routing.md`。
 
-Use these rules before handing work to a subagent. Tasks map to a **tier**,
-never to a model name. The consumer-owned
+Use these rules before the **Commander** (the main session) hands work to a
+subagent. Tasks map to a **tier**, never to a model name. The consumer-owned
 [`../model-routing.md`](../model-routing.md) is the only place tiers map to
 vendor models and efforts. If `.agents/model-routing.md` is missing, copy it
 from
@@ -30,9 +30,9 @@ in a reviewed commit, and until then use the Commander's own CLI defaults.
 | Implementer | Bounded feature, fix, refactor, review, or synthesis work | Task-wide policy, or edits overlapping another assignee's |
 | Worker | Search, exact mechanical work, focused checks, read-back verification | Ambiguous design decisions, or broad implementation |
 
-The Commander is the main session. A role has no tier of its own: a Worker, an
-Implementer, or a fresh verifier takes the tier of the task it is given below.
-An Implementer whose change still needs design returns to the Commander.
+A role has no tier of its own: a Worker, an Implementer, or a fresh verifier
+takes the tier of the task it is given below. An Implementer whose change still
+needs design returns to the Commander.
 
 ## Task to tier
 
@@ -92,11 +92,12 @@ worktree.
 - An assignee never commits, pushes, or writes to GitHub. The Commander checks
   the report and the worktree diff, then integrates under the repository's Git
   rules.
-- Removing a worktree and deleting a branch are permanently prohibited for
-  agents under
+- Removing a worktree, deleting a branch, and recursive directory deletion are
+  permanently prohibited for agents under
   [`git-guideline/safety-boundary.md`](git-guideline/safety-boundary.md): after
-  integrating, name the exact `git worktree remove` and `git branch -D`
-  commands for a person to run.
+  integrating or accepting the work, name the exact `git worktree remove` and
+  `git branch -D` commands and the path of any verifier throwaway copy for a
+  person to remove.
 
 ## Brief header and report contract
 
@@ -105,7 +106,7 @@ Open every dispatch brief with:
 ```markdown
 - Tier: <fast|default|strong|escalation>
 - Assignee: <cli> / <model from .agents/model-routing.md>
-- Worktree: <path; none for a reader; isolation for an integrated subagent>
+- Worktree: <path; none for a reader; or isolation when the runtime's own subagent tool creates the worktree>
 - Editable paths: <exact paths, or none>; read-only: <paths>
 ```
 
@@ -134,7 +135,8 @@ never staged or committed.
 ## Escalation and fresh verification
 
 - If a subtask returns wrong or `BLOCKED` once, resend it with the failure
-  evidence (one tier up from `fast`, or to an Implementer if a Worker had it).
+  evidence (on the next tier up if it ran on `fast`, or to an Implementer if
+  a Worker had it).
 - If it returns wrong or `BLOCKED` a second time -- or after two rejected
   verifications, a shifting specification, or a high-risk decision -- the
   Commander takes it over with the full trail of attempts, errors, and diffs,
@@ -148,8 +150,8 @@ never staged or committed.
   change; give it the acceptance criteria and the diff (not the author's
   narrative), and require actual command output (`UNVERIFIED` for any
   applicable check that did not run). Dispatch a reviewer or verifier that runs
-  tests or writes mutants in its own throwaway copy (integrating nothing), and
-  run pure inspection read-only.
+  tests or writes mutants in its own worktree or throwaway copy (integrating
+  nothing), and run pure inspection read-only.
 
 ## Commands
 

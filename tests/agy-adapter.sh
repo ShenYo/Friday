@@ -11,6 +11,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 adapter=${ADAPTER_UNDER_TEST:-$source_root/payload/.agents/hooks/agy-pretool-adapter.sh}
 adapter=$(cd "$(dirname "$adapter")" && pwd)/$(basename "$adapter")
 seed_hooks="$source_root/payload/.agents/hooks.json"
+launcher_sh=${LAUNCHER_SH:-/bin/sh}
 
 base=${1:-${TMPDIR:-/tmp}}
 mkdir -p "$base"
@@ -363,7 +364,7 @@ else
 fi
 
 launcher_cmd=$(jq -r '."friday-guards".PreToolUse[0].hooks[0].command' "$seed_hooks")
-out=$(cd "$hook_cwd" && agy_run_payload "$repo" "git push --force origin feat/test" | /bin/sh -c "$launcher_cmd" 2>&1)
+out=$(cd "$hook_cwd" && agy_run_payload "$repo" "git push --force origin feat/test" | "$launcher_sh" -c "$launcher_cmd" 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ]; then
   ok "seed launcher denies git push --force"
@@ -371,7 +372,7 @@ else
   fail "seed launcher denies git push --force (rc=$rc, out=$out)"
 fi
 
-out=$(cd "$hook_cwd" && agy_run_payload "$repo" "pwd" | /bin/sh -c "$launcher_cmd" 2>&1)
+out=$(cd "$hook_cwd" && agy_run_payload "$repo" "pwd" | "$launcher_sh" -c "$launcher_cmd" 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then
   ok "seed launcher passes pwd with empty stdout"
@@ -382,7 +383,7 @@ fi
 missing_adapter="$root/missing-adapter"
 make_repo "$missing_adapter"
 rm "$missing_adapter/.agents/hooks/agy-pretool-adapter.sh"
-out=$(cd "$missing_adapter/.agents" && agy_run_payload "$missing_adapter" "pwd" | /bin/sh -c "$launcher_cmd" 2>&1)
+out=$(cd "$missing_adapter/.agents" && agy_run_payload "$missing_adapter" "pwd" | "$launcher_sh" -c "$launcher_cmd" 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ]; then
   ok "seed launcher denies with exit 0 when adapter is missing"
@@ -393,7 +394,7 @@ fi
 weird_repo="$root/we\"ird\\path"
 make_repo "$weird_repo"
 rm "$weird_repo/.agents/hooks/agy-pretool-adapter.sh"
-out=$(cd "$weird_repo/.agents" && agy_run_payload "$weird_repo" "pwd" | /bin/sh -c "$launcher_cmd" 2>&1)
+out=$(cd "$weird_repo/.agents" && agy_run_payload "$weird_repo" "pwd" | "$launcher_sh" -c "$launcher_cmd" 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ]; then
   ok "seed launcher emits valid JSON deny when repo path contains quotes and backslashes"
@@ -404,7 +405,7 @@ fi
 # A launcher that denies without reading its input breaks the writer's pipe;
 # a large payload makes that certain on every platform.
 big_cmd=$(head -c 200000 /dev/zero | tr '\0' a)
-out=$(cd "$missing_adapter/.agents" && agy_run_payload "$missing_adapter" "$big_cmd" | /bin/sh -c "$launcher_cmd" 2>&1)
+out=$(cd "$missing_adapter/.agents" && agy_run_payload "$missing_adapter" "$big_cmd" | "$launcher_sh" -c "$launcher_cmd" 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ]; then
   ok "seed launcher reads its whole input before denying"
@@ -436,11 +437,11 @@ expect_deny "denies non-string args.Cwd" "$hook_cwd" \
 
 expect_deny "denies non-existent relative args.Cwd" "$hook_cwd" \
   "$(agy_run_payload_with_cwd "$repo" "pwd" '"nonexistent-subdir"')" \
-  "does not exist"
+  "does not exist: $repo/nonexistent-subdir"
 
 expect_deny "denies non-existent absolute args.Cwd" "$hook_cwd" \
   "$(agy_run_payload_with_cwd "$repo" "pwd" '"/nonexistent/agy/arg-cwd"')" \
-  "does not exist"
+  "does not exist: /nonexistent/agy/arg-cwd"
 
 expect_pass "passes harmless command with valid relative args.Cwd" "$hook_cwd" \
   "$(agy_run_payload_with_cwd "$repo" "pwd" '"docs"')"
@@ -596,13 +597,16 @@ else
   fail "between-guard deadline test failed (rc=$rc, g2_ran=$(test -f "$between_g2_ran" && echo yes || echo no), sleep_zero=$(test -f "$between_sleep_zero" && echo yes || echo no), out=$out)"
 fi
 
-# 24. Default 25 s deadline (M01) and AGY_ADAPTER_TIMEOUT > 25 cap (M02), run in parallel
+# 24. Default 25 s deadline (M01/N08) and AGY_ADAPTER_TIMEOUT > 25 cap (M02/N15), run in parallel
 cap_repo="$root/guard-default-cap"
 make_repo "$cap_repo"
+printf '#!/bin/bash\nexit 0\n' > "$cap_repo/.agents/hooks/guard-collaborative-git.sh"
 printf '#!/bin/bash\nsleep 35\nexit 0\n' > "$cap_repo/.agents/hooks/guard-protected-paths.sh"
+chmod 755 "$cap_repo/.agents/hooks/guard-collaborative-git.sh" "$cap_repo/.agents/hooks/guard-protected-paths.sh"
 cap_payload=$(agy_run_payload "$cap_repo" "pwd")
 cap_res_default="$root/cap-default.res"
 cap_res_override="$root/cap-override.res"
+cap_res_cap28="$root/cap-28.res"
 
 (
   t0=$SECONDS
@@ -622,19 +626,30 @@ pid_default=$!
 ) &
 pid_override=$!
 
+(
+  t0=$SECONDS
+  out=$(cd "$cap_repo/.agents" && AGY_ADAPTER_TIMEOUT=28 bash "$cap_repo/.agents/hooks/agy-pretool-adapter.sh" <<< "$cap_payload" 2>&1)
+  rc=$?
+  elapsed=$((SECONDS - t0))
+  jq -cn --arg rc "$rc" --arg elapsed "$elapsed" --arg out "$out" '{rc:($rc|tonumber),elapsed:($elapsed|tonumber),out:$out}' > "$cap_res_cap28"
+) &
+pid_cap28=$!
+
 wait "$pid_default"
 wait "$pid_override"
+wait "$pid_cap28"
 
-for pair in "default 25 s deadline:$cap_res_default" "AGY_ADAPTER_TIMEOUT=60 capped at 25 s:$cap_res_override"; do
+for pair in "default 25 s deadline:$cap_res_default" "AGY_ADAPTER_TIMEOUT=60 capped at 25 s:$cap_res_override" "AGY_ADAPTER_TIMEOUT=28 capped at 25 s:$cap_res_cap28"; do
   label=${pair%%:*}
   resfile=${pair#*:}
   rc=$(jq -r '.rc' "$resfile" 2>/dev/null || echo -1)
   elapsed=$(jq -r '.elapsed' "$resfile" 2>/dev/null || echo 999)
   out=$(jq -r '.out' "$resfile" 2>/dev/null || echo "")
+  # Deadline is 25 s; allow up to 27 s for whole-second SECONDS rounding and 1 s KILL grace.
   if [ "$rc" -eq 0 ] \
     && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
     && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "guard timed out" \
-    && [ "$elapsed" -le 29 ]; then
+    && [ "$elapsed" -le 27 ]; then
     ok "$label denies on timeout (${elapsed}s)"
   else
     fail "$label test failed (rc=$rc, elapsed=${elapsed}s, out=$out)"
@@ -658,6 +673,116 @@ if [ "$rc" -eq 0 ] \
   ok "denies when required executable perl is missing"
 else
   fail "missing perl test failed (rc=$rc, out=$out)"
+fi
+
+# 26. Adapter drains large stdin before denying on missing required tool
+big_pipe_payload=$(agy_run_payload "$repo" "$big_cmd")
+out=$(
+  set -uo pipefail
+  cd "$hook_cwd"
+  command() {
+    if [ "${1:-}" = "-v" ] && [ "${2:-}" = "perl" ]; then return 1; fi
+    builtin command "$@"
+  }
+  export -f command
+  printf '%s' "$big_pipe_payload" | bash "$hook_cwd/hooks/agy-pretool-adapter.sh" 2>&1
+)
+rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "perl"; then
+  ok "adapter drains large stdin before required-tool deny under pipefail"
+else
+  fail "adapter drain stdin before deny failed (rc=$rc, out=$out)"
+fi
+
+# 27. Cwd trailing newline & symlink/.. physical normalization
+nl_repo="$root/cwd-nl-repo"
+make_repo "$nl_repo"
+mkdir -p "$nl_repo/"$'..\n' "$nl_repo/a/b"
+ln -s a/b "$nl_repo/link"
+
+expect_deny "denies absolute args.Cwd containing trailing newline" "$nl_repo/.agents" \
+  "$(printf '{"cwd":"%s","hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"echo x > ../CLAUDE.md","Cwd":"%s/..\\n"}}}' "$nl_repo" "$nl_repo")" \
+  "control characters"
+
+expect_deny "denies relative args.Cwd containing trailing newline" "$nl_repo/.agents" \
+  "$(printf '{"cwd":"%s","hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"echo x > ../CLAUDE.md","Cwd":"..\\n"}}}' "$nl_repo")" \
+  "control characters"
+
+abs_link_dotdot_json=$(jq -cn --arg p "$nl_repo/link/.." '$p')
+expect_deny "denies absolute args.Cwd traversing .. through symlink" "$nl_repo/.agents" \
+  "$(agy_run_payload_with_cwd "$nl_repo" "echo x > ../CLAUDE.md" "$abs_link_dotdot_json")" \
+  "ambiguous symlink traversal"
+
+expect_deny "denies relative args.Cwd traversing .. through symlink" "$nl_repo/.agents" \
+  "$(agy_run_payload_with_cwd "$nl_repo" "echo x > ../CLAUDE.md" '"link/.."')" \
+  "ambiguous symlink traversal"
+
+expect_pass "passes harmless command in symlink args.Cwd without .." "$nl_repo/.agents" \
+  "$(agy_run_payload_with_cwd "$nl_repo" "pwd" '"link"')"
+
+# 28. Guard dies on TERM while one grandchild traps TERM and another ignores TERM (kills N06)
+tgc_repo="$root/guard-term-grandchild"
+gc_a_pidfile="$root/gc-a.pid"
+gc_b_pidfile="$root/gc-b.pid"
+gc_term_file="$root/gc-a.term"
+make_repo "$tgc_repo"
+printf '#!/bin/bash\nexit 0\n' > "$tgc_repo/.agents/hooks/guard-collaborative-git.sh"
+cat > "$tgc_repo/.agents/hooks/guard-protected-paths.sh" <<SH
+#!/bin/bash
+/bin/bash -c 'trap ": > \"$gc_term_file\"; exit 0" TERM; echo \$\$ > "$gc_a_pidfile"; sleep 15 & wait' &
+/bin/bash -c 'trap "" TERM; echo \$\$ > "$gc_b_pidfile"; exec sleep 15' &
+wait
+SH
+chmod 755 "$tgc_repo/.agents/hooks/guard-collaborative-git.sh" "$tgc_repo/.agents/hooks/guard-protected-paths.sh"
+tgc_payload=$(agy_run_payload "$tgc_repo" "pwd")
+t0=$SECONDS
+out=$(cd "$tgc_repo/.agents" && AGY_ADAPTER_TIMEOUT=2 bash "$tgc_repo/.agents/hooks/agy-pretool-adapter.sh" <<< "$tgc_payload" 2>&1)
+rc=$?
+elapsed=$((SECONDS - t0))
+gc_a_pid=""; gc_b_pid=""
+[ -f "$gc_a_pidfile" ] && gc_a_pid=$(cat "$gc_a_pidfile" 2>/dev/null || true)
+[ -f "$gc_b_pidfile" ] && gc_b_pid=$(cat "$gc_b_pidfile" 2>/dev/null || true)
+gc_a_alive=0; gc_b_alive=0
+sleep 0.1
+if [[ "${gc_a_pid:-}" =~ ^[0-9]+$ ]] && kill -0 "$gc_a_pid" 2>/dev/null; then
+  gc_a_alive=1
+  kill -KILL "$gc_a_pid" 2>/dev/null || true
+fi
+if [[ "${gc_b_pid:-}" =~ ^[0-9]+$ ]] && kill -0 "$gc_b_pid" 2>/dev/null; then
+  gc_b_alive=1
+  kill -KILL "$gc_b_pid" 2>/dev/null || true
+fi
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "guard timed out" \
+  && [ "$elapsed" -lt 7 ] \
+  && [[ "${gc_a_pid:-}" =~ ^[0-9]+$ ]] \
+  && [[ "${gc_b_pid:-}" =~ ^[0-9]+$ ]] \
+  && [ -f "$gc_term_file" ] \
+  && [ "$gc_a_alive" -eq 0 ] \
+  && [ "$gc_b_alive" -eq 0 ]; then
+  ok "kills TERM-trapping and TERM-ignoring grandchildren when guard dies on TERM (${elapsed}s)"
+else
+  fail "TERM-dying guard grandchild test failed (rc=$rc, elapsed=${elapsed}s, a=${gc_a_pid:-none}:$gc_a_alive, b=${gc_b_pid:-none}:$gc_b_alive, term=$(test -f "$gc_term_file" && echo yes || echo no), out=$out)"
+fi
+
+# 29. Wrapper exec failure denies (kills N01)
+exec_fail="$root/exec-fail"
+make_repo "$exec_fail"
+perl -i -pe 's/-- bash "\$guard_path"/-- \/nonexistent-agy-exec-target "\$guard_path"/' "$exec_fail/.agents/hooks/agy-pretool-adapter.sh"
+if grep -qF -- '-- /nonexistent-agy-exec-target "$guard_path"' "$exec_fail/.agents/hooks/agy-pretool-adapter.sh"; then
+  exec_fail_payload=$(agy_run_payload "$exec_fail" "echo x > CLAUDE.md")
+  out=$(cd "$exec_fail/.agents" && bash "$exec_fail/.agents/hooks/agy-pretool-adapter.sh" <<< "$exec_fail_payload" 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ]; then
+    ok "denies when wrapper exec target fails"
+  else
+    fail "wrapper exec failure did not deny (rc=$rc, out=$out)"
+  fi
+else
+  fail "wrapper exec failure test setup did not match target"
 fi
 
 echo

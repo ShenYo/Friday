@@ -37,13 +37,18 @@ deny() {
   exit 0
 }
 
-for required in cat jq git bash mktemp perl; do
+if ! command -v cat >/dev/null 2>&1; then
+  deny "required executable unavailable: cat"
+fi
+
+input=$(cat) || deny "unable to read hook payload"
+
+for required in jq git bash mktemp perl; do
   if ! command -v "$required" >/dev/null 2>&1; then
     deny "required executable unavailable: $required"
   fi
 done
 
-input=$(cat) || deny "unable to read hook payload"
 [ -n "$input" ] || deny "empty hook payload"
 
 printf '%s' "$input" | jq -e 'type == "object"' >/dev/null 2>&1 \
@@ -73,6 +78,7 @@ command_line=$(printf '%s' "$input" | jq -r '.toolCall.args.CommandLine' 2>/dev/
 
 cwd=$(printf '%s' "$input" | jq -er '
   if (.cwd | type) == "string" and (.cwd | length) > 0 and (.cwd | startswith("/"))
+    and ((.cwd | explode | any(. < 32 or . == 127)) | not)
   then .cwd else error("invalid cwd") end
 ' 2>/dev/null) || deny "invalid agy hook payload: missing or non-absolute cwd"
 
@@ -82,8 +88,8 @@ printf '%s' "$input" | jq -e '
   (.toolCall.args | has("Cwd") | not) or
   .toolCall.args.Cwd == null or
   .toolCall.args.Cwd == "" or
-  ((.toolCall.args.Cwd | type) == "string" and ((.toolCall.args.Cwd | explode | any(. == 0)) | not))
-' >/dev/null 2>&1 || deny "invalid agy run_command payload: Cwd must be a string without NUL"
+  ((.toolCall.args.Cwd | type) == "string" and ((.toolCall.args.Cwd | explode | any(. < 32 or . == 127)) | not))
+' >/dev/null 2>&1 || deny "invalid agy run_command payload: Cwd must be a string without control characters"
 
 arg_cwd=$(printf '%s' "$input" | jq -r '
   if (.toolCall.args.Cwd | type) == "string" then .toolCall.args.Cwd else "" end
@@ -91,15 +97,21 @@ arg_cwd=$(printf '%s' "$input" | jq -r '
 
 if [ -n "$arg_cwd" ]; then
   case "$arg_cwd" in
-    /*) effective_cwd="$arg_cwd" ;;
-    *)  effective_cwd="$cwd/$arg_cwd" ;;
+    /*) raw_cwd="$arg_cwd" ;;
+    *)  raw_cwd="$cwd/$arg_cwd" ;;
   esac
 else
-  effective_cwd="$cwd"
+  raw_cwd="$cwd"
 fi
 
-effective_cwd=$(cd "$effective_cwd" 2>/dev/null && pwd) \
-  || deny "hook payload cwd does not exist: $effective_cwd"
+phys_cwd=$(cd -P "$raw_cwd" 2>/dev/null && pwd -P) \
+  || deny "hook payload cwd does not exist: $raw_cwd"
+logical_phys=$(cd -L "$raw_cwd" 2>/dev/null && pwd -P) \
+  || deny "hook payload cwd does not exist: $raw_cwd"
+if [ "$phys_cwd" != "$logical_phys" ]; then
+  deny "ambiguous symlink traversal in hook payload cwd: $raw_cwd"
+fi
+effective_cwd="$phys_cwd"
 
 script_path=$(perl -MCwd=abs_path -e 'my $p = abs_path($ARGV[0]); exit 1 unless defined $p; print $p' -- "${BASH_SOURCE[0]:-$0}" 2>/dev/null) \
   || deny "unable to resolve adapter path"
@@ -157,9 +169,15 @@ run_guard_with_timeout() {
   kill -TERM "$watcher_pid" 2>/dev/null || true
   { wait "$watcher_pid"; } 2>/dev/null || true
 
-  guard_output=$(cat "$out_file" 2>/dev/null || true)
   timed_out=0
-  [ -f "$flag_file" ] && timed_out=1
+  if [ -f "$flag_file" ]; then
+    timed_out=1
+    if kill -0 -- -"$guard_pid" 2>/dev/null; then
+      sleep 1
+      kill -KILL -- -"$guard_pid" 2>/dev/null || true
+    fi
+  fi
+  guard_output=$(cat "$out_file" 2>/dev/null || true)
   rm -f "$in_file" "$out_file" "$flag_file"
 
   if [ "$timed_out" -eq 1 ]; then

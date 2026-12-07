@@ -165,8 +165,10 @@ Before promoting changes from a consumer such as pet-care, agree the shared
 file list and verify every transitive reference is shipped or explicitly
 provided by the consuming project. Do not copy a whole `.agents/` directory:
 domain paths, routing, runtime settings, and project overlays need separate
-review. In particular, dispatch is not currently shipped; promoting a core
-rule that depends on it needs a dependency decision first. Test the reviewed
+review. Dispatch ships split into two parts: model-free rules in the managed core
+(`.agents/docs/dispatch.md`) and the tier-to-model table as a consumer-owned
+seed (`.agents/model-routing.md`), so a core rule may rely on tiers without
+coupling consumers to vendor model names. Test the reviewed
 kit in a disposable project before adoption; this is not permission to refresh
 an existing consumer or change personal settings.
 

@@ -5,6 +5,7 @@
 # classified here or below. A payload file that is neither fails loudly rather
 # than being silently unchecked.
 .agents/docs/agent-rules.md
+.agents/docs/dispatch.md
 .agents/docs/testing.md
 .agents/docs/scratch-files.md
 .agents/docs/git-guideline/git-commit.md
@@ -30,6 +31,7 @@
 !AGENTS.md
 !CLAUDE.md
 !.agents/AGENTS.md
+!.agents/model-routing.md
 !.agents/protected-paths.conf
 !.agents/auto-merge
 !.gitignore

@@ -52,3 +52,7 @@ compatible rule.
    evidence -- or
    [in Friday](https://github.com/ShenYo/Friday/blob/main/payload/.agents/docs/testing.md)
    where this repository does not ship it.
+8. **Dispatch.** Before handing work to a subagent, read
+   [`dispatch.md`](dispatch.md) for tiers, worktree isolation, the brief
+   header, and the report contract. Models are named only in the consumer-owned
+   [`../model-routing.md`](../model-routing.md).

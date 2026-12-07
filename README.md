@@ -63,7 +63,7 @@ describes the present.
 
 ## Status (2026-11-27)
 
-> **中文摘要**：managed core 現為十八檔，最新 release 是 v1.6.0（2026-11-27），agent 只有在新的 check-auto-merge 通過時才能 arm auto-merge，
+> **中文摘要**：managed core 現為二十檔，最新 release 是 v1.6.0（2026-11-27），agent 只有在新的 check-auto-merge 通過時才能 arm auto-merge，
 > 並新增 `.agents/auto-merge` seed，protected-paths 掃描對很長的 clause 也維持線性。pet_care 與 Finance 兩個 consumer 記錄的是 v1.5.0；
 > v1.6.0 改了 managed-core 檔案，各 consumer 會收到 sync PR，auto-merge seed 要照 release note 手動複製。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
@@ -71,9 +71,9 @@ describes the present.
 
 In place:
 
-- The managed core: 18 files, listed in [`bin/managed-core.txt`](./bin/managed-core.txt).
+- The managed core: 20 files, listed in [`bin/managed-core.txt`](./bin/managed-core.txt).
   `v1.0.0` (2026-10-25) shipped the first 14; `.agents/bin/setup.sh` is the 15th,
-  `.agents/hooks/guard-protected-paths.sh` the 16th, `github-pr-verify` the 17th, and `.agents/bin/check-auto-merge` the 18th.
+  `.agents/hooks/guard-protected-paths.sh` the 16th, `github-pr-verify` the 17th, `.agents/bin/check-auto-merge` the 18th, `.agents/docs/dispatch.md` the 19th and `.agents/hooks/agy-pretool-adapter.sh` the 20th (both unreleased).
 - Released as `v1.0.0` and `v1.0.1` (2026-10-25), then `v1.1.0` and `v1.1.1`
   (2026-10-26), `v1.1.2` (2026-11-03), `v1.1.3` (2026-11-04), `v1.1.4`
   (2026-11-10), `v1.2.0` (2026-11-11), `v1.3.0` (2026-11-13), `v1.4.0` (2026-11-22), `v1.5.0` (2026-11-25) and `v1.6.0` (2026-11-27): `v1.1.0` brought `.agents/bin/setup.sh`, the `CLAUDE.md` seed and

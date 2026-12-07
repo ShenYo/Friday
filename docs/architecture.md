@@ -17,8 +17,8 @@ and a file it does not name fails the tools. There are three kinds of file:
 
 | Kind | Which files | Rule |
 | --- | --- | --- |
-| **Managed core** | nineteen files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
-| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/protected-paths.conf`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
+| **Managed core** | twenty files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
+| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh` | Friday never touches them and never lists them. |
 
 The runtime hook links and the `.claude/skills/<name>` links are made in each
@@ -67,11 +67,12 @@ does not discover arbitrary skills or install a consumer's domain workflow.
 
 ## Ownership: managed core, seeds, and overlays
 
-The managed core is exact: existing consumers compare these nineteen files
+The managed core is exact: existing consumers compare these twenty files
 byte-for-byte with their reviewed Friday version.
 
 ```
 .agents/docs/agent-rules.md
+.agents/docs/dispatch.md
 .agents/docs/testing.md
 .agents/docs/scratch-files.md
 .agents/docs/git-guideline/git-commit.md
@@ -115,7 +116,9 @@ managed core. Existing consumers reconcile them manually:
 AGENTS.md                                    root pointer
 CLAUDE.md                                    root pointer for Claude Code
 .agents/AGENTS.md                            shared policy router
+.agents/model-routing.md                     tier-to-model table
 .agents/protected-paths.conf                 protected-paths list (empty seed)
+.agents/auto-merge                           auto-merge opt-out seed (on)
 .gitignore                                   temporary-file ignore rule
 .claude/settings.json                        Claude PreToolUse wiring
 .claude/hooks/guard-collaborative-git.sh     generated symlink to the guard
@@ -124,6 +127,8 @@ CLAUDE.md                                    root pointer for Claude Code
 .codex/hooks.json                            Codex PreToolUse runtime seed
 .codex/hooks/guard-collaborative-git.sh      generated symlink to the guard
 .agents/hooks.json                           agy PreToolUse runtime seed (run_command)
+.github/workflows/friday-behind.yml          weekly behind-notice workflow seed
+.github/rulesets/main.json                   default-branch ruleset seed
 ```
 
 The blank-repository Codex seed has exactly one collaborative handler and
@@ -176,8 +181,10 @@ Before promoting changes from a consumer such as pet-care, agree the shared
 file list and verify every transitive reference is shipped or explicitly
 provided by the consuming project. Do not copy a whole `.agents/` directory:
 domain paths, routing, runtime settings, and project overlays need separate
-review. In particular, dispatch is not currently shipped; promoting a core
-rule that depends on it needs a dependency decision first. Test the reviewed
+review. Dispatch ships split into two parts: model-free rules in the managed core
+(`.agents/docs/dispatch.md`) and the tier-to-model table as a consumer-owned
+seed (`.agents/model-routing.md`), so a core rule may rely on tiers without
+coupling consumers to vendor model names. Test the reviewed
 kit in a disposable project before adoption; this is not permission to refresh
 an existing consumer or change personal settings.
 

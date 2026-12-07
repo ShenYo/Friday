@@ -47,7 +47,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 
 ## 現況（2026-11-27）
 
-> **摘要**：managed core 現為十八檔，最新 release 是 v1.6.0（2026-11-27），agent 只有在新的 check-auto-merge 通過時才能 arm auto-merge，
+> **摘要**：managed core 現為二十檔，最新 release 是 v1.6.0（2026-11-27），agent 只有在新的 check-auto-merge 通過時才能 arm auto-merge，
 > 並新增 `.agents/auto-merge` seed，protected-paths 掃描對很長的 clause 也維持線性。pet_care 與 Finance 兩個 consumer 記錄的是 v1.5.0；
 > v1.6.0 改了 managed-core 檔案，各 consumer 會收到 sync PR，auto-merge seed 要照 release note 手動複製。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
@@ -55,8 +55,8 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 
 已就位：
 
-- managed core：18 個檔案，列在 [`bin/managed-core.txt`](./bin/managed-core.txt)。
-  `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個。
+- managed core：20 個檔案，列在 [`bin/managed-core.txt`](./bin/managed-core.txt)。
+  `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個，`.agents/docs/dispatch.md` 是第 19 個，`.agents/hooks/agy-pretool-adapter.sh` 是第 20 個（兩者皆尚未發行）。
 - 已發行 `v1.0.0` 與 `v1.0.1`（2026-10-25），`v1.1.0` 與 `v1.1.1`（2026-10-26）、`v1.1.2`（2026-11-03）、`v1.1.3`（2026-11-04），
   `v1.1.4`（2026-11-10），`v1.2.0`（2026-11-11），`v1.3.0`（2026-11-13），`v1.4.0`（2026-11-22），`v1.5.0`（2026-11-25），以及 `v1.6.0`（2026-11-27）：
   `v1.1.0` 帶來 `.agents/bin/setup.sh`、`CLAUDE.md` seed 與以 release 為準的安裝（`install.sh` 安裝 release，而不是 checkout）。

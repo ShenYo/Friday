@@ -421,8 +421,8 @@ runtime 自己要補的證據工作。在 `agy` CLI `1.5.20`–`1.5.25`（於 sc
 instructions 要在被呼叫時才會生效）；在 `1.5.25` 上也會透過 `.agents/hooks.json` 與
 `.agents/hooks/agy-pretool-adapter.sh` 在 `run_command` 上執行兩支專案 guard
 （只涵蓋 `run_command`，其他所有 `agy` 工具——包含任何會傳送輸入給執行中指令的工具——皆未涵蓋；
-在 `1.5.25` 上，任何在印出合法 JSON 前發生的 hook 失敗，例如 `.agents/hooks.json` 遺失／無效或
-launcher shell 失敗，仍會 fail open）。Antigravity IDE
+在 `1.5.25` 上，任何在印出合法 JSON 前發生的 hook 失敗，例如 `.agents/hooks.json` 遺失／無效、
+launcher shell 失敗，或在負載下超過 `agy` 的 30 秒 hook 逾時，仍會 fail open）。Antigravity IDE
 2.36.0 的即時 consumer 行為與 Gemini CLI 在這裡仍屬未驗證，所以本指南刻意不為
 Gemini CLI 提供任何臆測性的啟動指令。
 

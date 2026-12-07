@@ -54,13 +54,16 @@ and discovered project Skills under `.agents/skills/` (following depth-1
 symlinks and honoring `disable-model-invocation: true`). For project hooks, the
 consumer-owned `.agents/hooks.json` seed wires `PreToolUse` on `run_command` to
 the managed-core `.agents/hooks/agy-pretool-adapter.sh` (read in place without
-extra symlinks from `setup.sh`), which runs the adjacent
-`guard-collaborative-git.sh` and `guard-protected-paths.sh` under a 25 s
-deadline and returns exit `0` with empty stdout on pass or exit `0` JSON `deny`
-on refusal or error. On `agy` CLI `1.5.25`, hook failures before valid JSON is
-printed (a missing, disabled, or invalid `.agents/hooks.json`, or a launcher
-shell failure) fail open; only `run_command` is guarded; every other `agy`
-tool, including any that sends input to a running command, is not.
+extra symlinks from `setup.sh`), which resolves `toolCall.args.Cwd` against
+payload `cwd`, runs the adjacent `guard-collaborative-git.sh` and
+`guard-protected-paths.sh` under a 25 s deadline (with whole-second rounding
+and a 1 s `KILL` grace, killing the guard's process group on expiry), and
+returns exit `0` with empty stdout on pass or exit `0` JSON `deny` on refusal
+or error. On `agy` CLI `1.5.25`, hook failures before valid JSON is printed (a
+missing, disabled, or invalid `.agents/hooks.json`, a launcher shell failure,
+or overrunning `agy`'s 30 s hook timeout under load) fail open; only
+`run_command` is guarded; every other `agy` tool, including any that sends
+input to a running command, is not.
 Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and
 Windows behavior remain unverified. Friday
 does not discover arbitrary skills or install a consumer's domain workflow.

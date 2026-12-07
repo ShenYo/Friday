@@ -527,7 +527,8 @@ project guards on `run_command` via `.agents/hooks.json` and
 `.agents/hooks/agy-pretool-adapter.sh` (only `run_command` is guarded; every
 other `agy` tool, including any that sends input to a running command, is not;
 hook failures before valid JSON is printed, such as a missing or invalid
-`.agents/hooks.json` or a launcher shell failure, fail open on `1.5.25`).
+`.agents/hooks.json`, a launcher shell failure, or overrunning `agy`'s 30 s
+hook timeout under load, fail open on `1.5.25`).
 Antigravity IDE 2.36.0 live consumer behavior and Gemini CLI remain unverified
 here, so this guide intentionally provides no speculative launch command for
 Gemini CLI.

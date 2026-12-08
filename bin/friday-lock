@@ -7,6 +7,8 @@
 # The lock also records `seeds_offered`: the consumer-owned seeds (the `!`
 # entries of managed-core.txt) of the payload it was written from. It is no part
 # of any state below; friday-propagate reads it to offer a seed once.
+# FRIDAY_LOCK_NO_SEEDS=1 (set by `install.sh --managed-only`, which copies no
+# seed) records none of them, keeping only what an earlier record listed.
 #
 # The states, and the distinction matters:
 #
@@ -213,16 +215,22 @@ tag_moved_reason() {
 
 # --- write -------------------------------------------------------------------
 write_lock() {
-  local target=$1 rel json
+  local target=$1 rel json offered=""
   [ -d "$target" ] || die "no such target: $target"
   target=$(cd "$target" && pwd -P)
 
   # seeds_offered: the consumer-owned seeds of this payload, sorted. A seed
   # listed here is never offered again by friday-propagate, whether or not the
   # consumer kept it; a lock without the field has been offered none.
+  if [ -n "${FRIDAY_LOCK_NO_SEEDS:-}" ]; then
+    offered=$(jq -c '[.seeds_offered? | arrays | .[] | strings] | unique' "$target/$CONSUMER_LOCK" 2>/dev/null)
+    [ -n "$offered" ] || offered='[]'
+  else
+    offered=$(jq -nc '$ARGS.positional | sort' --args ${owned+"${owned[@]}"})
+  fi
   json=$(jq -n --arg commit "$(friday_commit)" --arg tag "$(release_for)" --arg date "$(date -u +%Y-%m-%d)" --arg repo "$PRODUCER" \
-    '{friday:{repo:$repo,commit:$commit,tag:(if $tag == "" then null else $tag end),synced:$date},managed_core:{},seeds_offered:($ARGS.positional | sort)}' \
-    --args ${owned+"${owned[@]}"})
+    --argjson offered "$offered" \
+    '{friday:{repo:$repo,commit:$commit,tag:(if $tag == "" then null else $tag end),synced:$date},managed_core:{},seeds_offered:$offered}')
 
   # FRIDAY_LOCK_FROM_INDEX=1 records what the target's index holds -- the
   # content its next commit will carry -- instead of the working tree, so an

@@ -377,6 +377,8 @@ check "managed-only: not the checkout's edit" lacks UNRELEASED "$t/$testing_md"
 check "managed-only: the seeds are byte for byte the project's" [ "$(seed_sum "$t")" = "$before" ]
 check "managed-only: the project's own routing line survived" has '^# My routing' "$t/.agents/AGENTS.md"
 check "managed-only: the lock names the release" lock_is .friday.tag v1.1.0
+check "managed-only: no seed is recorded as offered" \
+  [ "$(jq -c .seeds_offered "$t/.friday-lock.json")" = '[]' ]
 check "managed-only: the lock records only managed files" \
   bash -c "[ \"\$(jq -r '.managed_core | keys | length' '$t/.friday-lock.json')\" = \"$(managed_rels | wc -l | tr -d ' ')\" ] && ! jq -e '.managed_core | has(\"AGENTS.md\") or has(\".gitignore\")' '$t/.friday-lock.json' >/dev/null"
 check "managed-only: setup.sh ran (hooksPath wired)" [ "$(git -C "$t" config --local core.hooksPath)" = .agents/githooks ]

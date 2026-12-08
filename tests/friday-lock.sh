@@ -393,6 +393,16 @@ commit_kit "a seed joins"
 rewrite
 equals "$(jq -r '.seeds_offered | index(".agents/zz-new-seed") != null' "$consumer/.friday-lock.json")" true "a rewritten lock lists a seed that joined the payload"
 
+# FRIDAY_LOCK_NO_SEEDS (install.sh --managed-only copies no seed): none is
+# recorded as offered, and what an earlier record listed is kept.
+setup
+mv "$consumer/.friday-lock.json" "$consumer/.friday-lock.earlier"
+FRIDAY_LOCK_NO_SEEDS=1 bash "$kit/bin/friday-lock" write "$consumer" >/dev/null
+equals "$(jq -c .seeds_offered "$consumer/.friday-lock.json")" '[]' "no-seeds write: a first record lists no seed"
+jq '.seeds_offered = [".agents/auto-merge"]' "$consumer/.friday-lock.earlier" > "$consumer/.friday-lock.json"
+FRIDAY_LOCK_NO_SEEDS=1 bash "$kit/bin/friday-lock" write "$consumer" >/dev/null
+equals "$(jq -c .seeds_offered "$consumer/.friday-lock.json")" '[".agents/auto-merge"]' "no-seeds write: an earlier offer stays recorded"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

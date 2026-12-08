@@ -69,8 +69,9 @@ if [ -n "$release_tag" ] && [ "$working_tree" = true ]; then
 fi
 TARGET=$(cd "${target_arg:-.}" && pwd)
 # friday-lock records the index instead of the working tree when this is set,
-# and a target's index holds none of what is about to be copied.
-unset FRIDAY_LOCK_FROM_INDEX
+# and a target's index holds none of what is about to be copied. Whether it
+# records seeds as offered is decided below, by --managed-only alone.
+unset FRIDAY_LOCK_FROM_INDEX FRIDAY_LOCK_NO_SEEDS
 
 # The allowlist is bin/managed-core.txt: every entry, managed and
 # consumer-owned (`!`) alike. It is still closed -- nothing is discovered from
@@ -584,6 +585,9 @@ fi
 # The lock is what lets a consumer answer "which Friday am I on, and has
 # anything moved since?" without a human comparing files by hand. Written
 # last, so it records the state the install actually produced.
+# --managed-only wrote no seed, so it records none as offered: the next
+# propagation offers each missing one, once.
+if "$managed_only"; then export FRIDAY_LOCK_NO_SEEDS=1; fi
 bash "$KIT_ROOT/bin/friday-lock" write "$TARGET" | sed 's/^/  /'
 
 # --- Verify -----------------------------------------------------------------

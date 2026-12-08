@@ -35,6 +35,8 @@ CLAUDE.md
 .agents/hooks/check-collaborative-git.sh
 .agents/hooks/guard-collaborative-git.sh
 .agents/hooks/guard-protected-paths.sh
+.agents/hooks/agy-pretool-adapter.sh
+.agents/hooks.json
 .agents/githooks/pre-commit
 .agents/githooks/commit-msg
 .agents/githooks/pre-push

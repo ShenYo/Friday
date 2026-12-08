@@ -28,11 +28,36 @@ the tool to run in this measurement; it did not fail closed.** Two handlers ran 
 when both denied, only `PRIMARY_BLOCK` reached the model in that sample. A
 permissive project handler ran alongside the user-level refusal in the measured
 F5 case and did not lift it. These are runtime observations, not a guarantee
-for every version or consumer installation. In a scratch clone of a consumer,
-`agy` CLI 1.5.20 did not run Friday's project hooks
-(`.agents/hooks/guard-collaborative-git.sh`, `.agents/hooks/guard-protected-paths.sh`):
-`.claude/settings.json` wires both hooks and `.codex/hooks.json` wires only
-`guard-collaborative-git.sh`, so those project guards are not enforced for `agy`.
+for every version or consumer installation. For `agy` CLI (`1.5.25`), the
+consumer-owned `.agents/hooks.json` seed wires `PreToolUse` on `run_command` to
+the managed-core adapter
+[`.agents/hooks/agy-pretool-adapter.sh`](../payload/.agents/hooks/agy-pretool-adapter.sh),
+which resolves the working directory physically (`cd -P` / `pwd -P` with a
+non-newline sentinel on `toolCall.args.Cwd` when non-empty, joined onto payload
+`cwd` if relative, denying control characters and ambiguous `symlink/..`
+traversals) and runs the adjacent `.agents/hooks/guard-collaborative-git.sh`
+and `.agents/hooks/guard-protected-paths.sh` there under a 25 s total deadline
+started before stdin and preprocessing (recomputed right before launching each
+guard and its watcher, with whole-second rounding and a 1 s `KILL` grace, up to
+about 27 s worst case, below `agy`'s 30 s hook timeout). On a pass it exits `0`
+with empty stdout (matched the baseline on `agy` CLI `1.5.25` with
+machine-level hooks present in every run, whereas `{}` denied and `ask` added
+prompts, and matches Claude Code and Codex); the adapter drains stdin via a
+Bash builtin before any deny, requires `jq`, `git`, `bash`, `mktemp`, `perl`,
+and `sleep` (without any of them, every `agy` `run_command` is denied),
+validates that generated deny output is a single `{"decision":"deny",...}`
+JSON object, makes its watcher fail closed if `sleep` fails, and turns every
+refusal or internal error (including raw NUL stdin bytes, broken `jq`, missing
+or non-absolute `cwd`, non-string or non-existent `Cwd`, disallowed control
+characters, ambiguous `symlink/..` traversal, or guard timeout) into exit `0`
+with `{"decision":"deny",...}`.
+**`agy` CLI `1.5.25` fails open on user and workspace hook errors that prevent
+valid JSON from being printed**: a missing, disabled, or invalid
+`.agents/hooks.json`, a launcher/shell failure before JSON is emitted, or the
+hook overrunning `agy`'s 30 s timeout under heavy load allows the tool call to
+run (a missing or unreadable adapter is denied by the seed launcher). Only
+`run_command` is guarded; every other `agy` tool, including any that sends
+input to a running command, is not.
 Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and Windows
 behavior remain unverified. This setup is a guardrail, not a security boundary.
 
@@ -55,11 +80,14 @@ rather than something an agent drifts into.
 refuses agent writes to paths a project lists in `.agents/protected-paths.conf`
 (one shell glob per line; `append-only ` allows creating a path but never
 changing it). The seed ships with no entries, so nothing is protected until the
-consumer adds some. It runs for Claude Code only, before Bash and before
-`Write`, `Edit`, `MultiEdit` and `NotebookEdit`. Each target is judged by the
+consumer adds some. It runs for Claude Code (before Bash and before
+`Write`, `Edit`, `MultiEdit` and `NotebookEdit`) and for `agy` CLI `run_command`
+(through `.agents/hooks.json` and `.agents/hooks/agy-pretool-adapter.sh`; only
+`run_command` is guarded; every other `agy` tool, including any that sends
+input to a running command, is not). Each target is judged by the
 project that owns it, the nearest ancestor holding a `.git`, so a session whose
 working directory moved into another repository still applies the right list.
-Its launcher falls back to the session project (`CLAUDE_PROJECT_DIR`) only when
+The Claude Code launcher falls back to the session project (`CLAUDE_PROJECT_DIR`) only when
 the working directory is an unrelated repository; a linked worktree of the same
 repository on a branch without the guard still fails closed, and so does a
 session project that is not a repository or has no guard. The Write-class

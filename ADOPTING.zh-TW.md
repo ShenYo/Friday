@@ -22,7 +22,7 @@
 
 ## 先備條件
 
-先備條件是 Git、Bash 與 `jq`；`friday-propagate` 另需 `gh`，且須已登入，並對每個 consumer 有 push 權限。`.agents/bin/setup.sh` 與 `CLAUDE.md` seed 從 `v1.1.0` 起才附帶；更早的 release
+先備條件是 Git、Bash 與 `jq`；`friday-propagate` 另需 `gh`，且須已登入，並對每個 consumer 有 push 權限；`agy` hook adapter 另需 `mktemp`、`perl` 與 `sleep`（若缺少 `jq`、`git`、`bash`、`mktemp`、`perl` 或 `sleep` 任一項，所有 `agy` `run_command` 皆會被拒絕）。`.agents/bin/setup.sh` 與 `CLAUDE.md` seed 從 `v1.1.0` 起才附帶；更早的 release
 （`v1.0.0`、`v1.0.1`）兩者都沒有，它的安裝程式自己為 clone 接線，從這類 release 安裝的專案也沒有 `setup.sh`
 可在 clone 之後執行（那裡全新 clone 缺少的是 `git config core.hooksPath .agents/githooks`）。安裝程式是本機
 Friday checkout 裡的一支腳本；還沒有的話，一行就能取得（路徑只是慣例，不是必要條件：腳本會從自己所在的位置找到 kit）：
@@ -158,7 +158,7 @@ managed core，最終必須 byte-identical。已經完全相同的 managed 檔�
 
 ### 真衝突
 
-CONFLICT 出現在十九個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
+CONFLICT 出現在二十個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
 請逐檔對照你要採用的 release 調和，並放在一次經審查的 commit 裡：
 
 ```sh
@@ -415,11 +415,14 @@ Friday 會 seed 一個 import `.agents/AGENTS.md` 的 root `CLAUDE.md`，但不�
 `GEMINI.md` 或 `setup-ai.sh`。Claude session 是否真的載入了那個 import，屬於
 runtime 行為，本指南無法保證，所以請持續要求 agent 回報它實際載入了哪些
 instruction 文件。原生的 workspace trust、callback 傳遞、優先序，以及其他 runtime 行為，仍屬於各
-runtime 自己要補的證據工作。在 `agy` CLI 1.5.20（於 scratch consumer clone 觀測）上，
-從 repository 根目錄啟動 `agy` 會自動載入 `AGENTS.md` 與 `.agents/AGENTS.md`，並找得到
+runtime 自己要補的證據工作。在 `agy` CLI `1.5.20`–`1.5.25`（於 scratch consumer clone 觀測）上，
+從 repository 根目錄啟動 `agy` 會自動載入 `AGENTS.md` 與 `.agents/AGENTS.md` 並找得到
 `.agents/skills/` 下的專案 Skills（遵守 `disable-model-invocation: true`；Skill 的
-instructions 要在被呼叫時才會生效），但 Friday 的專案 hooks（`.agents/hooks/*.sh`）
-並未為 `agy` 接線，在 probe 中沒有執行。Antigravity IDE
+instructions 要在被呼叫時才會生效）；在 `1.5.25` 上也會透過 `.agents/hooks.json` 與
+`.agents/hooks/agy-pretool-adapter.sh` 在 `run_command` 上執行兩支專案 guard
+（只涵蓋 `run_command`，其他所有 `agy` 工具——包含任何會傳送輸入給執行中指令的工具——皆未涵蓋；
+在 `1.5.25` 上，任何在印出合法 JSON 前發生的 hook 失敗，例如 `.agents/hooks.json` 遺失／無效、
+launcher shell 失敗，或在負載下超過 `agy` 的 30 秒 hook 逾時，仍會 fail open）。Antigravity IDE
 2.36.0 的即時 consumer 行為與 Gemini CLI 在這裡仍屬未驗證，所以本指南刻意不為
 Gemini CLI 提供任何臆測性的啟動指令。
 

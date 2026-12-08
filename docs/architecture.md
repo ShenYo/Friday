@@ -17,8 +17,8 @@ and a file it does not name fails the tools. There are three kinds of file:
 
 | Kind | Which files | Rule |
 | --- | --- | --- |
-| **Managed core** | nineteen files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
-| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
+| **Managed core** | twenty files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
+| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh` | Friday never touches them and never lists them. |
 
 The runtime hook links and the `.claude/skills/<name>` links are made in each
@@ -48,18 +48,29 @@ deny blocked, while exit 1, exit 127, launch failure, signal termination, and
 timeout failed open. Multiple handlers ran concurrently. A permissive project
 handler did not lift the user-level refusal in the single measured F5 case.
 These observations do not guarantee every consumer installation or Codex
-version. In a scratch clone of a consumer, `agy` CLI 1.5.20 automatically
-loaded both `AGENTS.md` and `.agents/AGENTS.md` (not `CLAUDE.md`) and
-discovered project Skills under `.agents/skills/` (following depth-1 symlinks
-and honoring `disable-model-invocation: true`), while Friday's project hooks
-(`.agents/hooks/*.sh`) are not wired for `agy` and did not run. Antigravity IDE
-2.36.0 live consumer behavior, Gemini CLI, and Windows behavior remain
-unverified. Friday
+version. In a scratch clone of a consumer, `agy` CLI (`1.5.20`–`1.5.25`)
+automatically loaded both `AGENTS.md` and `.agents/AGENTS.md` (not `CLAUDE.md`)
+and discovered project Skills under `.agents/skills/` (following depth-1
+symlinks and honoring `disable-model-invocation: true`). For project hooks, the
+consumer-owned `.agents/hooks.json` seed wires `PreToolUse` on `run_command` to
+the managed-core `.agents/hooks/agy-pretool-adapter.sh` (read in place without
+extra symlinks from `setup.sh`), which resolves `toolCall.args.Cwd` against
+payload `cwd`, runs the adjacent `guard-collaborative-git.sh` and
+`guard-protected-paths.sh` under a 25 s deadline (with whole-second rounding
+and a 1 s `KILL` grace, killing the guard's process group on expiry), and
+returns exit `0` with empty stdout on pass or exit `0` JSON `deny` on refusal
+or error. On `agy` CLI `1.5.25`, hook failures before valid JSON is printed (a
+missing, disabled, or invalid `.agents/hooks.json`, a launcher shell failure,
+or overrunning `agy`'s 30 s hook timeout under load) fail open; only
+`run_command` is guarded; every other `agy` tool, including any that sends
+input to a running command, is not.
+Antigravity IDE 2.36.0 live consumer behavior, Gemini CLI, and
+Windows behavior remain unverified. Friday
 does not discover arbitrary skills or install a consumer's domain workflow.
 
 ## Ownership: managed core, seeds, and overlays
 
-The managed core is exact: existing consumers compare these nineteen files
+The managed core is exact: existing consumers compare these twenty files
 byte-for-byte with their reviewed Friday version.
 
 ```
@@ -75,6 +86,7 @@ byte-for-byte with their reviewed Friday version.
 .agents/hooks/check-collaborative-git.sh
 .agents/hooks/guard-collaborative-git.sh
 .agents/hooks/guard-protected-paths.sh
+.agents/hooks/agy-pretool-adapter.sh
 .agents/githooks/pre-commit
 .agents/githooks/commit-msg
 .agents/githooks/pre-push
@@ -117,6 +129,7 @@ CLAUDE.md                                    root pointer for Claude Code
 .claude/skills/<name>                        generated symlinks to .agents/skills
 .codex/hooks.json                            Codex PreToolUse runtime seed
 .codex/hooks/guard-collaborative-git.sh      generated symlink to the guard
+.agents/hooks.json                           agy PreToolUse runtime seed (run_command)
 .github/workflows/friday-behind.yml          weekly behind-notice workflow seed
 .github/rulesets/main.json                   default-branch ruleset seed
 ```

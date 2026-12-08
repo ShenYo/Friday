@@ -15,7 +15,7 @@
   見[從 fork 發行 release](./ADOPTING.zh-TW.md#從-fork-發行-release)。
 - **支援範圍。** 以 macOS 與 Claude Code 為先。Codex 尚待處理。不支援 Linux 與 Windows：CI 也會在
   ubuntu 上執行測試套件，但那不是支援承諾。
-- **先備條件。** Git、Bash 與 `jq`（`friday-propagate` 另需 `gh`，須已登入且對每個 consumer 有 push 權限，用來開 pull request）。測試套件在
+- **先備條件。** Git、Bash 與 `jq`（`friday-propagate` 另需 `gh`，須已登入且對每個 consumer 有 push 權限，用來開 pull request；`agy` hook adapter 另需 `mktemp`、`perl` 與 `sleep`，任一必要工具缺漏時會拒絕所有 `agy` `run_command`）。測試套件在
   macOS 內建的 Bash 3.2 與 Bash 5 下都通過。
 - **你可以依賴什麼。** release 的版本號是 `vMAJOR.MINOR.PATCH`，但這不是嚴格的 semantic versioning：任何改動 consumer
   自有 seed 的 release（PATCH 也一樣）都需要手動修改，其 Seed changes 段落會告訴你怎麼改（[規則](./docs/releases.md#releases)，英文）。自 `v1.2.0` 起，每個改動 consumer 自有 seed 的 release，其 changelog 條目都附有遷移說明
@@ -47,7 +47,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 
 ## 現況（2026-11-27）
 
-> **摘要**：managed core 現為十九檔，最新 release 是 v1.6.0（2026-11-27），agent 只有在新的 check-auto-merge 通過時才能 arm auto-merge，
+> **摘要**：managed core 現為二十檔，最新 release 是 v1.6.0（2026-11-27），agent 只有在新的 check-auto-merge 通過時才能 arm auto-merge，
 > 並新增 `.agents/auto-merge` seed，protected-paths 掃描對很長的 clause 也維持線性。pet_care 與 Finance 兩個 consumer 記錄的是 v1.5.0；
 > v1.6.0 改了 managed-core 檔案，各 consumer 會收到 sync PR，auto-merge seed 要照 release note 手動複製。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
@@ -55,8 +55,8 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 
 已就位：
 
-- managed core：19 個檔案，列在 [`bin/managed-core.txt`](./bin/managed-core.txt)。
-  `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個，`.agents/docs/dispatch.md` 是第 19 個（尚未發行）。
+- managed core：20 個檔案，列在 [`bin/managed-core.txt`](./bin/managed-core.txt)。
+  `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個，`.agents/docs/dispatch.md` 是第 19 個，`.agents/hooks/agy-pretool-adapter.sh` 是第 20 個（兩者皆尚未發行）。
 - 已發行 `v1.0.0` 與 `v1.0.1`（2026-10-25），`v1.1.0` 與 `v1.1.1`（2026-10-26）、`v1.1.2`（2026-11-03）、`v1.1.3`（2026-11-04），
   `v1.1.4`（2026-11-10），`v1.2.0`（2026-11-11），`v1.3.0`（2026-11-13），`v1.4.0`（2026-11-22），`v1.5.0`（2026-11-25），以及 `v1.6.0`（2026-11-27）：
   `v1.1.0` 帶來 `.agents/bin/setup.sh`、`CLAUDE.md` seed 與以 release 為準的安裝（`install.sh` 安裝 release，而不是 checkout）。
@@ -76,7 +76,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 - 只有一位維護者，尚未指定備援維護者（見[生命週期治理](./docs/releases.md#lifecycle-governance-b06)）。
 - 目前只有維護者自己的兩個私有 repository（`pet_care` 與 Finance）採用；還沒有第三個 consumer。
 - 新機器安裝尚未由獨立的採用者 replay 過。
-- External-runtime 的收尾：Codex 僅有有限的量測（Codex 0.166.0 hook probes），尚未跨各 consumer 安裝與版本驗證；Friday 尚未驗證 Gemini CLI 與 Antigravity IDE（2.36.0）行為；`agy` CLI（1.5.20）在 consumer 裡的行為已部分觀測（會載入 `AGENTS.md` 與 `.agents/AGENTS.md`，並找得到 `.agents/skills/` 下的專案 Skills；`.agents/hooks/` 下的專案 hooks 未為 `agy` 接線，在 probe 中沒有執行）。
+- External-runtime 的收尾：Codex 僅有有限的量測（Codex 0.166.0 hook probes），尚未跨各 consumer 安裝與版本驗證；Friday 尚未驗證 Gemini CLI 與 Antigravity IDE（2.36.0）行為；`agy` CLI（`1.5.20`–`1.5.25`）會載入 `AGENTS.md` 與 `.agents/AGENTS.md` 並找得到 `.agents/skills/` 下的專案 Skills，在 `1.5.25` 上並透過 `.agents/hooks.json` 與 `.agents/hooks/agy-pretool-adapter.sh` 將 `run_command` 接到兩支專案 guard（未發行；只涵蓋 `run_command`，其他所有 `agy` 工具——包含任何會傳送輸入給執行中指令的工具——皆未涵蓋；在 `1.5.25` 上，任何在印出合法 JSON 前發生的 hook 失敗，例如 `.agents/hooks.json` 遺失／無效、launcher shell 失敗，或在負載下超過 `agy` 的 30 秒 hook 逾時，仍會 fail open）。
 - managed-core 更新 bot，讓 Friday 發行時自動向 consumer 開 pull request：
   [ShenYo/Friday#7](https://github.com/ShenYo/Friday/issues/7)。
 

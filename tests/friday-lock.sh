@@ -377,6 +377,22 @@ expect_no_record() { # name, lock contents
 expect_no_record "a file with no producer is not a Friday record" '{"managed_core":{}}'
 expect_no_record "a producer that is not a slug is not echoed" "{\"friday\":{\"repo\":\"x'\$(id)'/y\",\"commit\":\"0\"},\"managed_core\":{}}"
 
+# seeds_offered (#117): the lock records the consumer-owned seeds of the payload
+# it was written from, sorted, and the consumer's drift check still passes on it.
+setup
+want=$(grep '^!' "$kit/bin/managed-core.txt" | sed 's/^!//' | LC_ALL=C sort | jq -R . | jq -sc .)
+equals "$(jq -c .seeds_offered "$consumer/.friday-lock.json")" "$want" "a written lock records every seed of the payload, sorted"
+expect "in sync" "a lock with seeds_offered, whose seeds the consumer does not hold"
+total=$((total + 1))
+if (cd "$consumer" && jq -r '.managed_core | to_entries[] | "\(.value)  \(.key)"' .friday-lock.json | { sha256sum -c - 2>/dev/null || shasum -a 256 -c - 2>/dev/null; } >/dev/null); then
+  echo "ok   the consumer's drift-check command passes on a lock with seeds_offered"
+else echo "FAIL the drift-check command fails on a lock with seeds_offered"; fails=$((fails + 1)); fi
+printf '\n# new seed\n' > "$kit/payload/.agents/zz-new-seed"
+printf '!.agents/zz-new-seed\n' >> "$kit/bin/managed-core.txt"
+commit_kit "a seed joins"
+rewrite
+equals "$(jq -r '.seeds_offered | index(".agents/zz-new-seed") != null' "$consumer/.friday-lock.json")" true "a rewritten lock lists a seed that joined the payload"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

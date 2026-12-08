@@ -1,7 +1,7 @@
 # Architecture
 
 > **中文摘要**：Friday 的架構：payload 收納哪些檔案、一個改動如何從 Friday 走到 consumer（誰做哪一步）、
-> seed 為何刻意落後以及它在各情況下怎麼更新、新檔案該做成 core 還是 seed、各個工具何時執行、
+> seed 為何刻意落後、缺少的 seed 如何只提供一次，以及它在各情況下怎麼更新、新檔案該做成 core 還是 seed、各個工具何時執行、
 > managed core／seeds／overlays 的所有權劃分，以及設計取捨。本文件只有英文版。
 
 Friday is a repository: the baseline. It holds the **payload** (`payload/`), the
@@ -18,7 +18,7 @@ and a file it does not name fails the tools. There are three kinds of file:
 | Kind | Which files | Rule |
 | --- | --- | --- |
 | **Managed core** | twenty files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
-| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
+| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never overwritten. A seed a consumer lacks is offered once by `friday-propagate` (see below). |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh` | Friday never touches them and never lists them. |
 
 The runtime hook links and the `.claude/skills/<name>` links are made in each
@@ -47,14 +47,16 @@ it there. A change travels as a release and then as a pull request:
    access it needs
    ([why](./updating-consumers.md#why-this-is-a-local-command-and-not-a-ci-bot)).
 4. **Each consumer whose managed core is behind gets one pull request**,
-   unless propagation refuses it. A consumer that is in sync gets nothing. A
+   unless propagation refuses it. A consumer that is in sync gets nothing,
+   unless it lacks a seed it was never offered: then it gets a seeds-only pull
+   request (see [Seeds lag by design](#seeds-lag-by-design)). A
    consumer is refused, with the reason printed, when it is drifted, its tree
    is dirty, the sync branch already exists, a file that joined the core
    differs there, and in the other cases
    [listed here](./updating-consumers.md#carrying-a-change-out-to-consumers).
    The pull request is on a branch that propagation creates and pushes, and
-   holds the managed-core files whose content moved and the refreshed
-   `.friday-lock.json`. Its body lists the Friday commits, any retired files,
+   holds the managed-core files whose content moved, any seed offered once,
+   and the refreshed `.friday-lock.json`. Its body lists the Friday commits, any retired files,
    and the Seed changes sections of every release between the consumer's
    recorded release and the new one, or says `Seed changes: none`. The body says
    so instead when it cannot: when the starting point is not found in Friday it
@@ -99,21 +101,21 @@ the sync pull request, and the consumer's owner makes the edits in the same
 pull request.
 
 That note travels only with a sync pull request, and a sync pull request needs
-a managed-core change. A release that changes only seeds changes no
-consumer's state, so a consumer that was `in sync` stays so: propagation opens
-nothing, `friday-behind` stays quiet, and the Seed changes text reaches it with
-the next release that moves a managed-core file.
+a managed-core change or a seed to offer. A release that only changes existing
+seeds changes no consumer's state, so a consumer that was `in sync` stays so:
+propagation opens nothing, `friday-behind` stays quiet, and the Seed changes
+text reaches it with the next release that moves a managed-core file.
 
-| Case | What happens today |
+| Case | What happens |
 | --- | --- |
-| The release adds a seed the consumer does not have | copied by hand, as the Seed changes section says |
+| The release adds a seed the consumer does not have | offered once by propagation, in the sync pull request or a seeds-only one; the lock records the offer, so a seed the consumer deletes from the branch is not offered again |
 | The release changes a seed the consumer never edited | edited by hand, as the Seed changes section says |
 | The release changes a seed the consumer edited | merged by hand: the consumer's version and the new seed are reconciled by the owner |
 | A seed becomes managed core | `friday-lock check` reports `behind`; propagation carries the file when the consumer's copy matches, and refuses with "joined the managed core, and this repository has its own version" when it differs; the owner reconciles that by hand |
 
-The hand step is easy to miss, and existing consumers have missed seeds this
-way. Automating the first case is tracked in
-[#117](https://github.com/ShenYo/Friday/issues/117).
+The hand steps that remain are easy to miss. Existing consumers missed added
+seeds this way before propagation offered them
+([#117](https://github.com/ShenYo/Friday/issues/117)).
 
 ### Core or seed: deciding for a new file
 
@@ -291,7 +293,13 @@ or whether an update is safe to merge.
 **Existing consumers reconcile manually.** The managed-core files are the
 only byte-identical comparison set. Seeds, runtime integration, and consumer
 overlays may differ by project and need manual reconciliation; `--managed-only`
-leaves them alone and lists the seeds.
+leaves them alone and lists the seeds. `friday-propagate` never compares or
+changes a seed that exists. A seed that is missing from a consumer's `origin/main`
+and not listed in its lock's `seeds_offered` is written once, byte for byte, into the
+sync pull request (or a seeds-only one, on `chore/friday-seeds-<tag>`, when the
+consumer is otherwise in sync); the lock then lists every seed of the release, so a
+seed the consumer deletes from the branch is not offered again. A *changed* seed
+still needs the hand edit its release's Seed changes section describes.
 [`.gitignore`](../payload/.gitignore) is an ordinary allowlisted seed: a target
 with different content conflicts before any write. Friday's blank-repository
 MVP intentionally does not parse or merge `.gitignore` marker blocks.

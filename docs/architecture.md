@@ -35,20 +35,31 @@ it there. A change travels as a release and then as a pull request:
    merges, the owner tags it, or an agent does once the owner names the tag and
    its commit; the annotated tag carries the changelog entry, and a GitHub
    Release is created from it ([Releases](./releases.md#releases)).
-   Propagation carries only releases: a change on `main` with no release
-   reaches a consumer only through a deliberate `install.sh --working-tree`.
+   Propagation carries only releases, so a change on `main` with no release
+   does not reach a consumer. (`install.sh --working-tree` installs an
+   unreleased checkout, but it is for developing Friday, not for updating a
+   project.)
 3. **`bin/friday-propagate` runs on the owner's machine**, started by the owner
-   or by an agent there, against each consumer's local clone. It is a Friday tool, not a
-   file a consumer receives, and it runs locally rather than in CI because of
-   the access it needs
+   or by an agent there, against each consumer's local clone. Run it once at a
+   time per consumer clone: it takes no lock, and two runs against the same
+   clone can switch each other's branch. It is a Friday tool, not a file a
+   consumer receives, and it runs locally rather than in CI because of the
+   access it needs
    ([why](./updating-consumers.md#why-this-is-a-local-command-and-not-a-ci-bot)).
-4. **Each consumer whose managed core is behind gets one pull request**, on a
-   branch that propagation creates and pushes. The pull request holds the managed-core files
-   whose content moved and the refreshed `.friday-lock.json`. Its body lists
-   the Friday commits, any retired files, and the Seed changes sections of every
-   release between the consumer's recorded release and the new one, or says
-   `Seed changes: none`. A consumer that is in sync gets nothing; a drifted one
-   is refused ([the full list](./updating-consumers.md#carrying-a-change-out-to-consumers)).
+4. **Each consumer whose managed core is behind gets one pull request**,
+   unless propagation refuses it. A consumer that is in sync gets nothing. A
+   consumer is refused, with the reason printed, when it is drifted, its tree
+   is dirty, the sync branch already exists, a file that joined the core
+   differs there, and in the other cases
+   [listed here](./updating-consumers.md#carrying-a-change-out-to-consumers).
+   The pull request is on a branch that propagation creates and pushes, and
+   holds the managed-core files whose content moved and the refreshed
+   `.friday-lock.json`. Its body lists the Friday commits, any retired files,
+   and the Seed changes sections of every release between the consumer's
+   recorded release and the new one, or says `Seed changes: none`. The body says
+   so instead when it cannot: when the starting point is not found in Friday it
+   points to the changelog, and when a release in the range changed seeds
+   without a Seed changes section it asks the maintainer.
 5. **The consumer's owner reviews and merges it.** Propagation never merges,
    never force-pushes and never touches an existing branch.
 

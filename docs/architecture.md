@@ -37,13 +37,13 @@ it there. A change travels as a release and then as a pull request:
    Release is created from it ([Releases](./releases.md#releases)).
    Propagation carries only releases: a change on `main` with no release
    reaches a consumer only through a deliberate `install.sh --working-tree`.
-3. **The owner, as maintainer, runs `bin/friday-propagate`** on their own
-   machine, against each consumer's local clone. It is a Friday tool, not a
+3. **`bin/friday-propagate` runs on the owner's machine**, started by the owner
+   or by an agent there, against each consumer's local clone. It is a Friday tool, not a
    file a consumer receives, and it runs locally rather than in CI because of
    the access it needs
    ([why](./updating-consumers.md#why-this-is-a-local-command-and-not-a-ci-bot)).
-4. **Each consumer whose managed core is behind gets one pull request** on a
-   branch it creates and pushes. The pull request holds the managed-core files
+4. **Each consumer whose managed core is behind gets one pull request**, on a
+   branch that propagation creates and pushes. The pull request holds the managed-core files
    whose content moved and the refreshed `.friday-lock.json`. Its body lists
    the Friday commits, any retired files, and the Seed changes sections of every
    release between the consumer's recorded release and the new one, or says
@@ -66,7 +66,7 @@ file.
 | --- | --- | --- |
 | Change, review, merge | an agent and the owner | Friday |
 | Release: tag and GitHub Release | the owner, or an agent once the owner names tag and commit | Friday |
-| Sync pull request | `friday-propagate`, run by the owner | each consumer |
+| Sync pull request | `friday-propagate`, run by an agent or the owner on the owner's machine | each consumer |
 | Review, merge, seed edits | the consumer's owner | each consumer |
 | Not-in-sync notice, and any drift check the consumer added | the consumer's CI | each consumer |
 
@@ -88,17 +88,17 @@ the sync pull request, and the consumer's owner makes the edits in the same
 pull request.
 
 That note travels only with a sync pull request, and a sync pull request needs
-a managed-core change. A release that changes only seeds leaves every consumer
-`in sync`: propagation opens nothing, `friday-behind` stays quiet, and the
-Seed changes text reaches a consumer with the next release that moves a
-managed-core file.
+a managed-core change. A release that changes only seeds changes no
+consumer's state, so a consumer that was `in sync` stays so: propagation opens
+nothing, `friday-behind` stays quiet, and the Seed changes text reaches it with
+the next release that moves a managed-core file.
 
 | Case | What happens today |
 | --- | --- |
 | The release adds a seed the consumer does not have | copied by hand, as the Seed changes section says |
 | The release changes a seed the consumer never edited | edited by hand, as the Seed changes section says |
 | The release changes a seed the consumer edited | merged by hand: the consumer's version and the new seed are reconciled by the owner |
-| A seed becomes managed core, and the consumer has its own version | propagation sees the file as drifted and refuses; the owner reconciles it by hand |
+| A seed becomes managed core | `friday-lock check` reports `behind`; propagation carries the file when the consumer's copy matches, and refuses with "joined the managed core, and this repository has its own version" when it differs; the owner reconciles that by hand |
 
 The hand step is easy to miss, and existing consumers have missed seeds this
 way. Automating the first case is tracked in
@@ -106,11 +106,13 @@ way. Automating the first case is tracked in
 
 ### Core or seed: deciding for a new file
 
-A new payload file is classified when it is added: in
+A new payload file is classified when it is added, in
 [`bin/managed-core.txt`](../bin/managed-core.txt), which the tools read (a
-file it does not list fails them), and in the hand-kept inventory in
-`tests/install-smoke.sh`. Changing a file's kind later is possible but costs
-every consumer a reconciliation (the last row above). Choose by one question:
+file it does not list fails them); it is also added to the hand-kept file
+inventory in `tests/install-smoke.sh`. Changing a file's kind later is
+possible but can cost a consumer a reconciliation: a seed that becomes core
+is refused where the consumer has its own version (the last row above), and a
+core file that becomes a seed shows as `retired`. Choose by one question:
 must each project be able to change this file?
 
 - **No: make it managed core.** Every release carries it, and the lock records

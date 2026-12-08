@@ -4,6 +4,10 @@
 #   bin/friday-lock write <target>    write or refresh <target>/.friday-lock.json
 #   bin/friday-lock check [<target>]  verify it  (default target: the cwd)
 #
+# The lock also records `seeds_offered`: the consumer-owned seeds (the `!`
+# entries of managed-core.txt) of the payload it was written from. It is no part
+# of any state below; friday-propagate reads it to offer a seed once.
+#
 # The states, and the distinction matters:
 #
 #   in sync   every recorded file matches, and the payload has not moved
@@ -213,8 +217,12 @@ write_lock() {
   [ -d "$target" ] || die "no such target: $target"
   target=$(cd "$target" && pwd -P)
 
+  # seeds_offered: the consumer-owned seeds of this payload, sorted. A seed
+  # listed here is never offered again by friday-propagate, whether or not the
+  # consumer kept it; a lock without the field has been offered none.
   json=$(jq -n --arg commit "$(friday_commit)" --arg tag "$(release_for)" --arg date "$(date -u +%Y-%m-%d)" --arg repo "$PRODUCER" \
-    '{friday:{repo:$repo,commit:$commit,tag:(if $tag == "" then null else $tag end),synced:$date},managed_core:{}}')
+    '{friday:{repo:$repo,commit:$commit,tag:(if $tag == "" then null else $tag end),synced:$date},managed_core:{},seeds_offered:($ARGS.positional | sort)}' \
+    --args ${owned+"${owned[@]}"})
 
   # FRIDAY_LOCK_FROM_INDEX=1 records what the target's index holds -- the
   # content its next commit will carry -- instead of the working tree, so an

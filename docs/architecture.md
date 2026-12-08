@@ -18,7 +18,7 @@ and a file it does not name fails the tools. There are three kinds of file:
 | Kind | Which files | Rule |
 | --- | --- | --- |
 | **Managed core** | twenty files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
-| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never carried. |
+| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never overwritten. A seed a consumer lacks is offered once by `friday-propagate` (see below). |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh` | Friday never touches them and never lists them. |
 
 The runtime hook links and the `.claude/skills/<name>` links are made in each
@@ -175,7 +175,13 @@ or whether an update is safe to merge.
 **Existing consumers reconcile manually.** The managed-core files are the
 only byte-identical comparison set. Seeds, runtime integration, and consumer
 overlays may differ by project and need manual reconciliation; `--managed-only`
-leaves them alone and lists the seeds.
+leaves them alone and lists the seeds. `friday-propagate` never compares or
+changes a seed that exists. A seed that is missing from a consumer's `origin/main`
+and not listed in its lock's `seeds_offered` is written once, byte for byte, into the
+sync pull request (or a seeds-only one, on `chore/friday-seeds-<tag>`, when the
+consumer is otherwise in sync); the lock then lists every seed of the release, so a
+seed the consumer deletes from the branch is not offered again. A *changed* seed
+still needs the hand edit its release's Seed changes section describes.
 [`.gitignore`](../payload/.gitignore) is an ordinary allowlisted seed: a target
 with different content conflicts before any write. Friday's blank-repository
 MVP intentionally does not parse or merge `.gitignore` marker blocks.

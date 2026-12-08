@@ -732,6 +732,148 @@ run "$case_dir/c1"
 check "two collisions: after the hint's command, the run is not refused and opens its pull request" \
   bash -c "! grep -q 'here are not origin' '$case_dir/run.log' && [ -e '$GH_SHIM_LOG/1.args' ]"
 
+# --- seeds are offered once (#117) -------------------------------------------
+# A seed is a `!` entry of managed-core.txt. A consumer made by new_consumer has
+# none of them, but its lock lists every seed as offered, as a full install
+# records. `legacy` turns that lock into one from before the field existed.
+seeds_of() { grep '^!' "$kit/bin/managed-core.txt" | sed 's/^!//' | LC_ALL=C sort; }
+legacy() { # <consumer>: drop seeds_offered from the lock, on main and on origin
+  jq 'del(.seeds_offered)' "$1/.friday-lock.json" > "$1/.lock.tmp" && mv "$1/.lock.tmp" "$1/.friday-lock.json"
+  gq -C "$1" commit -qam "chore: a lock from before seeds_offered" && gq -C "$1" push -q origin main
+}
+changed_in() { git -C "$1" diff --name-only main "$2" | LC_ALL=C sort; }
+all_seeds_byte_for_byte() { # <consumer> <branch>
+  local rel
+  while IFS= read -r rel; do
+    git -C "$1" show "$2:$rel" 2>/dev/null | cmp -s - "$kit/payload/$rel" || { echo "differs or missing: $rel"; return 1; }
+  done < <(seeds_of)
+}
+lock_offered_is_all_seeds() { # <consumer> <branch>
+  [ "$(git -C "$1" show "$2:.friday-lock.json" | jq -c .seeds_offered)" = "$(seeds_of | jq -R . | jq -sc .)" ]
+}
+body_has_each_seed_and_decline() { # <body>
+  local rel
+  while IFS= read -r rel; do grep -qxF "### \`$rel\`" "$1" || return 1; done < <(seeds_of)
+  [ "$(grep -c '^Yours after merge. To decline it, delete the file from this branch before merging: it is not offered again.$' "$1")" = "$(seeds_of | wc -l | tr -d ' ')" ]
+}
+# 37. A missing seed is offered, written byte for byte; the lock records the
+#     offer; the body lists each seed under its own heading with the decline line.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+bump "$(m1 1)" a; release v1.1.0
+run "$c"
+br=chore/sync-managed-core-v1.1.0; body="$GH_SHIM_LOG/1.args"
+check "offer: every missing seed is on the sync branch, byte for byte as the payload holds it" \
+  all_seeds_byte_for_byte "$c" "$br"
+check "offer: the lock written by propagate carries seeds_offered, sorted, all seeds of the release" \
+  lock_offered_is_all_seeds "$c" "$br"
+check "offer: the body gives each seed its own heading and the decline line" \
+  body_has_each_seed_and_decline "$body"
+check "offer: the managed file that moved is still carried in the same pull request" \
+  bash -c "git -C '$c' diff --name-only main '$br' | grep -qxF '$(m1 1)'"
+# The consumer merges it, then declines one seed.
+gq -C "$c" merge -q --no-edit "$br" && gq -C "$c" push -q origin main
+git -C "$c" rm -q .agents/auto-merge && gq -C "$c" commit -qm "chore: decline a seed" && gq -C "$c" push -q origin main
+bump "$(m1 1)" b; release v1.2.0
+run "$c"
+br=chore/sync-managed-core-v1.2.0
+check "declined: a seed deleted after it was offered is not offered again" \
+  bash -c "[ -e '$GH_SHIM_LOG/2.args' ] && ! git -C '$c' cat-file -e '$br:.agents/auto-merge' 2>/dev/null && ! grep -q 'Seeds offered' '$GH_SHIM_LOG/2.args'"
+check "declined: the lock still lists it as offered" \
+  bash -c "git -C '$c' show '$br:.friday-lock.json' | jq -e '.seeds_offered | index(\".agents/auto-merge\")' >/dev/null"
+
+# 38. A seed that exists is never touched, whatever it holds: identical, edited,
+#     or a link. The seeds that are missing are still offered.
+new_case; new_consumer c1; c="$case_dir/c1"
+cp "$kit/payload/AGENTS.md" "$c/AGENTS.md"
+mkdir -p "$c/.agents"; printf 'my own rules\n' > "$c/.agents/model-routing.md"
+ln -s AGENTS.md "$c/CLAUDE.md"
+gq -C "$c" add -A && gq -C "$c" commit -qm "chore: own seeds" && legacy "$c"
+bump "$(m1 1)" a; release v1.1.0
+run "$c"
+br=chore/sync-managed-core-v1.1.0; body="$GH_SHIM_LOG/1.args"
+check "existing: an identical, an edited and a linked seed are not in the diff" \
+  bash -c "! git -C '$c' diff --name-only main '$br' | grep -qxE 'AGENTS.md|CLAUDE.md|.agents/model-routing.md'"
+check "existing: the edited seed and the link keep their content" \
+  bash -c "[ \"\$(git -C '$c' show '$br:.agents/model-routing.md')\" = 'my own rules' ] && [ \"\$(git -C '$c' ls-tree '$br' CLAUDE.md | cut -d' ' -f1)\" = 120000 ]"
+check "existing: a seed that is missing is offered beside them" \
+  bash -c "git -C '$c' show '$br:.agents/auto-merge' | cmp -s - '$kit/payload/.agents/auto-merge'"
+check "existing: the body lists the missing seed and not the ones that exist" \
+  bash -c "! grep -qxF '### \`AGENTS.md\`' '$body' && ! grep -qxF '### \`.agents/model-routing.md\`' '$body' && grep -qxF '### \`.agents/auto-merge\`' '$body'"
+
+# 39. A seed the lock lists is not offered, though it is missing; one it does not
+#     list is. The lock is the whole record.
+new_case; new_consumer c1; c="$case_dir/c1"
+jq '.seeds_offered -= [".agents/auto-merge"]' "$c/.friday-lock.json" > "$c/.lock.tmp" && mv "$c/.lock.tmp" "$c/.friday-lock.json"
+gq -C "$c" commit -qam "chore: one seed never offered" && gq -C "$c" push -q origin main
+bump "$(m1 1)" a; release v1.1.0
+run "$c"
+check "recorded: only the seed missing from seeds_offered is offered" \
+  bash -c "[ \"\$(git -C '$c' diff --name-only main chore/sync-managed-core-v1.1.0 | grep -vxF -e '$(m1 1)' -e .friday-lock.json)\" = .agents/auto-merge ]"
+new_case; new_consumer c1; c="$case_dir/c1"
+bump "$(m1 1)" a; release v1.1.0
+run "$c"
+check "recorded: a lock that lists every seed offers none, though all are missing" \
+  bash -c "[ -z \"\$(git -C '$c' diff --name-only main chore/sync-managed-core-v1.1.0 | grep -vxF -e '$(m1 1)' -e .friday-lock.json)\" ] && ! grep -q 'Seeds offered' '$GH_SHIM_LOG/1.args'"
+
+# 40. An in-sync consumer with seeds to offer gets a seeds-only pull request on
+#     its own branch; one with none gets nothing.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+run "$c"
+br=chore/friday-seeds-v1.0.0
+check "seeds-only: a branch of its own holding the seeds and the lock and nothing else" \
+  bash -c "[ \"\$(git -C '$c' diff --name-only main '$br' | LC_ALL=C sort)\" = \"\$(printf '%s\n' .friday-lock.json $(seeds_of | tr '\n' ' ') | LC_ALL=C sort)\" ]"
+check "seeds-only: the seeds are byte for byte and the lock records them" \
+  bash -c "$(declare -f seeds_of all_seeds_byte_for_byte lock_offered_is_all_seeds); kit='$kit'; all_seeds_byte_for_byte '$c' '$br' && lock_offered_is_all_seeds '$c' '$br'"
+check "seeds-only: the pull request is titled for the seeds" \
+  grep -qxF 'chore(agents): offer the Friday seeds this repository lacks (v1.0.0)' "$GH_SHIM_LOG/1.args"
+check "seeds-only: the consumer is back on main and its main is untouched" \
+  bash -c "[ \"\$(git -C '$c' branch --show-current)\" = main ] && [ \"\$(git -C '$c' rev-parse main)\" = \"\$(git -C '$c' rev-parse origin/main)\" ]"
+new_case; new_consumer c1; c="$case_dir/c1"
+run "$c"
+check "seeds-only: an in-sync consumer with nothing to offer gets no branch and no pull request" \
+  bash -c "grep -q 'in sync — nothing to carry' '$case_dir/run.log' && [ ! -e '$GH_SHIM_LOG/1.args' ] && [ -z \"\$(git -C '$c' branch --list 'chore/*')\" ]"
+
+# 41. The body gives a seed the Capability and Action text of its release's Seed
+#     changes section: the items that name it, not the others.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+mkdir -p "$kit/docs/changelog"
+cat > "$kit/docs/changelog/v1.md" <<'MD'
+## v1.0.0 (2026-01-01)
+
+- The first release.
+
+### Seed changes
+
+- **Capability:** cap-for `.agents/auto-merge` only.
+- **Action:** act-for `.agents/auto-merge` only.
+  A second line of the action.
+- **Check:** chk-for `.agents/auto-merge`.
+- **Capability:** cap-for `.agents/model-routing.md` only.
+- **Action:** act-for `.agents/model-routing.md` only.
+MD
+gq -C "$kit" add -A; gq -C "$kit" commit -qm "docs: changelog"
+run "$c"
+body="$GH_SHIM_LOG/1.args"
+seed_block() { awk -v h="### \`$2\`" '$0 == h { f = 1; next } /^### / { f = 0 } f' "$1"; }
+check "text: a seed gets the Capability and Action that name it, with a continuation line" \
+  bash -c "$(declare -f seed_block); b=\$(seed_block '$body' .agents/auto-merge); printf '%s\n' \"\$b\" | grep -qxF -- '- **Capability:** cap-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qxF -- '- **Action:** act-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qF 'A second line of the action.' && ! printf '%s\n' \"\$b\" | grep -q 'model-routing\|chk-for'"
+check "text: a seed whose release names it nowhere still gets the decline line" \
+  bash -c "$(declare -f seed_block); seed_block '$body' AGENTS.md | grep -q '^Yours after merge'"
+
+# 42. --dry-run and --status show the seeds a consumer would be offered, and
+#     write nothing. A consumer with seeds to offer is not in sync.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+run --dry-run "$c"
+check "dry run: names the seeds it would offer and opens nothing" \
+  bash -c "grep -qF '.agents/auto-merge' '$case_dir/run.log' && grep -q 'would open' '$case_dir/run.log' && [ ! -e '$GH_SHIM_LOG/1.args' ] && [ -z \"\$(git -C '$c' branch --list 'chore/*')\" ]"
+PATH="$shim:$PATH" bash "$kit/bin/friday-propagate" --status "$c" > "$case_dir/run.log" 2>&1; rc=$?
+check "status: a SEEDS TO OFFER column names them, and the exit is 3" \
+  bash -c "grep -q 'SEEDS TO OFFER' '$case_dir/run.log' && grep -qF '.agents/auto-merge' '$case_dir/run.log' && [ $rc = 3 ]"
+new_case; new_consumer c1; c="$case_dir/c1"
+PATH="$shim:$PATH" bash "$kit/bin/friday-propagate" --status "$c" > "$case_dir/run.log" 2>&1; rc=$?
+check "status: with nothing to offer the column says none, and the exit is 0" \
+  bash -c "grep -q ' none\$' '$case_dir/run.log' && [ $rc = 0 ]"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

@@ -30,8 +30,16 @@ integration, and overlays; do not copy a whole `.agents/` directory. Then run
 the clone, and `bash "$FRIDAY/bin/friday-lock" write "$TARGET"` to refresh the
 lock.
 
-A release that changes a seed needs a hand edit the sync does not make, because propagation
-never writes a seed. Its changelog entry has a `### Seed changes` section (capability, who
+Propagation offers a seed a consumer lacks, once, and never touches a seed that exists. A
+seed the consumer's `origin/main` does not have, and its lock's `seeds_offered` does not list,
+is written into the sync pull request (or a seeds-only pull request, on `chore/friday-seeds-<tag>`,
+when nothing else is behind), under its own heading with its release's Capability and Action
+text. It is yours after merge. To decline it, delete the file from the branch before merging:
+the lock records the offer, so it is not offered again. A lock from before the field gets every
+missing seed offered once. `--dry-run` and `--status` list what would be offered.
+
+A release that *changes* a seed needs a hand edit the sync does not make, because propagation
+never overwrites a seed. Its changelog entry has a `### Seed changes` section (capability, who
 is affected, action, check), in the format [`CHANGELOG.md`](../CHANGELOG.md#seed-changes) sets
 out, and `friday-propagate` copies that section into the pull request body. Make the edit in the
 same pull request, then run the check the section names. When the body says `Seed changes: none`,
@@ -182,10 +190,9 @@ at its top. The workflow itself can only be exercised on GitHub (run it with
 `workflow_dispatch`); the script's three outcomes are proven locally with a
 shim `gh`.
 
-An existing consumer takes the seed by hand: copy
-`payload/.github/workflows/friday-behind.yml` from the release into the
-consumer in a reviewed commit; the release's `### Seed changes` section says
-the same.
+An existing consumer is offered the seed once by `friday-propagate`; if it declined or
+changed it, edit by hand: copy `payload/.github/workflows/friday-behind.yml` from the release
+into the consumer in a reviewed commit; the release's `### Seed changes` section says the same.
 
 ### Why this is a local command and not a CI bot
 

@@ -283,9 +283,10 @@ Friday 發了新 release 之後，會以 pull request 的形式送到每個 cons
    bash "$FRIDAY/bin/friday-propagate"           ~/path/to/consumer ...
    ```
 
-   它會在每個落後的 consumer 開一個 pull request，帶上有變動的 managed-core 檔案。已經是最新的 consumer 不會被動到。它絕不寫入 seed。pull request 內文會帶上 consumer 所跨 release 範圍內
+   它會在每個落後的 consumer 開一個 pull request，帶上有變動的 managed-core 檔案。已經是最新的 consumer 不會被動到。它絕不覆寫 seed。consumer 缺少的 seed 只會提供一次，放在同一個 pull request（沒有其他變動時則開一個只含 seed 的 pull request）；
+   不要的話從 branch 刪掉，之後不會再提供。pull request 內文會帶上 consumer 所跨 release 範圍內
    每個 release 的 `### Seed changes` 段落（[慣例](./CHANGELOG.md#seed-changes)，英文），沒有 seed 改動時
-   用一行說明，若某個 release 改了 seed 卻沒有該段落則指名提醒；那項修改要由你親手做。
+   用一行說明，若某個 release 改了 seed 卻沒有該段落則指名提醒；consumer 已有的 seed 若要修改，由你親手做。
 3. 想在不改動任何東西的前提下，看每個 consumer 目前的狀況（release tag、讀自其 `origin/main` 的 lock 狀態、
    開著的 sync pull request），執行
    `bash "$FRIDAY/bin/friday-propagate" --status ~/path/to/consumer ...`。全部 `in sync` 時結束碼為 `0`，

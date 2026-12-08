@@ -354,11 +354,14 @@ consumer repository's clone.
 
    It opens one pull request in each consumer that is behind, carrying the
    managed-core files that moved. A consumer that is already current is left
-   alone. It never writes a seed. The pull request body carries the
-   `### Seed changes` section of every release in the consumer's range
-   ([the convention](./CHANGELOG.md#seed-changes)), says in one line when no
-   seed changed, and names a release that changed seeds but has no section; the
-   edit is yours to make by hand.
+   alone. It never overwrites a seed. A seed the consumer lacks is offered
+   once, in the same pull request (or a seeds-only one when nothing else moved);
+   delete it from the branch to decline it, and it is not offered again. The
+   pull request body carries the `### Seed changes` section of every release in
+   the consumer's range ([the convention](./CHANGELOG.md#seed-changes)), says in
+   one line when no seed changed, and names a release that changed seeds but has
+   no section; an edit to a seed the consumer already has is yours to make by
+   hand.
 3. To see where each consumer stands (release tag, lock state read from its
    `origin/main`, open sync pull request) without changing anything, run
    `bash "$FRIDAY/bin/friday-propagate" --status ~/path/to/consumer ...`. It exits

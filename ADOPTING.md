@@ -30,8 +30,8 @@ not written down.
 
 Prerequisites are Git, Bash and `jq`; `friday-propagate` also needs `gh`,
 authenticated, with push access to each consumer; and the `agy` hook adapter
-also needs `cat`, `mktemp`, and `perl` (without any of `cat`, `jq`, `git`,
-`bash`, `mktemp`, or `perl`, every `agy` `run_command` is denied). `.agents/bin/setup.sh` and
+also needs `mktemp`, `perl`, and `sleep` (without any of `jq`, `git`, `bash`,
+`mktemp`, `perl`, or `sleep`, every `agy` `run_command` is denied). `.agents/bin/setup.sh` and
 the `CLAUDE.md`
 seed ship from `v1.1.0`; a release before that (`v1.0.0`, `v1.0.1`) has neither,
 its installer wires the clone itself, and a project installed from one has no

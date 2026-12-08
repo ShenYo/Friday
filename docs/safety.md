@@ -32,22 +32,25 @@ for every version or consumer installation. For `agy` CLI (`1.5.25`), the
 consumer-owned `.agents/hooks.json` seed wires `PreToolUse` on `run_command` to
 the managed-core adapter
 [`.agents/hooks/agy-pretool-adapter.sh`](../payload/.agents/hooks/agy-pretool-adapter.sh),
-which resolves the working directory physically (`cd -P` / `pwd -P` on
-`toolCall.args.Cwd` when non-empty, joined onto payload `cwd` if relative,
-denying control characters and ambiguous `symlink/..` traversals) and runs the
-adjacent `.agents/hooks/guard-collaborative-git.sh` and
-`.agents/hooks/guard-protected-paths.sh` there under a 25 s total deadline
-(with whole-second rounding and a 1 s `KILL` grace, up to about 27 s worst case,
-below `agy`'s 30 s hook timeout). On a pass it exits `0` with empty stdout
-(matched the baseline on `agy` CLI `1.5.25` with machine-level hooks present in
-every run, whereas `{}` denied and `ask` added prompts, and matches Claude Code
-and Codex); the adapter requires `cat`, `jq`, `git`, `bash`, `mktemp`, and
-`perl` (without any of them, every `agy` `run_command` is denied), drains stdin
-before denying on any missing tool other than `cat`, and turns every refusal or
-internal error (including broken `jq`, missing or non-absolute `cwd`,
-non-string or non-existent `Cwd`, disallowed control characters, ambiguous
-`symlink/..` traversal, or guard timeout) into exit `0` with
-`{"decision":"deny",...}`.
+which resolves the working directory physically (`cd -P` / `pwd -P` with a
+non-newline sentinel on `toolCall.args.Cwd` when non-empty, joined onto payload
+`cwd` if relative, denying control characters and ambiguous `symlink/..`
+traversals) and runs the adjacent `.agents/hooks/guard-collaborative-git.sh`
+and `.agents/hooks/guard-protected-paths.sh` there under a 25 s total deadline
+started before stdin and preprocessing (recomputed right before launching each
+guard and its watcher, with whole-second rounding and a 1 s `KILL` grace, up to
+about 27 s worst case, below `agy`'s 30 s hook timeout). On a pass it exits `0`
+with empty stdout (matched the baseline on `agy` CLI `1.5.25` with
+machine-level hooks present in every run, whereas `{}` denied and `ask` added
+prompts, and matches Claude Code and Codex); the adapter drains stdin via a
+Bash builtin before any deny, requires `jq`, `git`, `bash`, `mktemp`, `perl`,
+and `sleep` (without any of them, every `agy` `run_command` is denied),
+validates that generated deny output is a single `{"decision":"deny",...}`
+JSON object, makes its watcher fail closed if `sleep` fails, and turns every
+refusal or internal error (including raw NUL stdin bytes, broken `jq`, missing
+or non-absolute `cwd`, non-string or non-existent `Cwd`, disallowed control
+characters, ambiguous `symlink/..` traversal, or guard timeout) into exit `0`
+with `{"decision":"deny",...}`.
 **`agy` CLI `1.5.25` fails open on user and workspace hook errors that prevent
 valid JSON from being printed**: a missing, disabled, or invalid
 `.agents/hooks.json`, a launcher/shell failure before JSON is emitted, or the

@@ -15,7 +15,7 @@
   見[從 fork 發行 release](./ADOPTING.zh-TW.md#從-fork-發行-release)。
 - **支援範圍。** 以 macOS 與 Claude Code 為先。Codex 尚待處理。不支援 Linux 與 Windows：CI 也會在
   ubuntu 上執行測試套件，但那不是支援承諾。
-- **先備條件。** Git、Bash 與 `jq`（`friday-propagate` 另需 `gh`，須已登入且對每個 consumer 有 push 權限，用來開 pull request；`agy` hook adapter 另需 `cat`、`mktemp` 與 `perl`，任一必要工具缺漏時會拒絕所有 `agy` `run_command`）。測試套件在
+- **先備條件。** Git、Bash 與 `jq`（`friday-propagate` 另需 `gh`，須已登入且對每個 consumer 有 push 權限，用來開 pull request；`agy` hook adapter 另需 `mktemp`、`perl` 與 `sleep`，任一必要工具缺漏時會拒絕所有 `agy` `run_command`）。測試套件在
   macOS 內建的 Bash 3.2 與 Bash 5 下都通過。
 - **你可以依賴什麼。** release 的版本號是 `vMAJOR.MINOR.PATCH`，但這不是嚴格的 semantic versioning：任何改動 consumer
   自有 seed 的 release（PATCH 也一樣）都需要手動修改，其 Seed changes 段落會告訴你怎麼改（[規則](./docs/releases.md#releases)，英文）。自 `v1.2.0` 起，每個改動 consumer 自有 seed 的 release，其 changelog 條目都附有遷移說明

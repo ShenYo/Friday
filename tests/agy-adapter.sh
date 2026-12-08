@@ -786,6 +786,237 @@ else
   fail "wrapper exec failure test setup did not match target"
 fi
 
+# 30. deny() validates jq output and falls back on malformed or non-deny JSON (kills S1)
+out=$(
+  cd "$hook_cwd"
+  jq() {
+    if [ "${1:-}" = "-cn" ]; then
+      echo "not-json"
+      return 0
+    fi
+    command jq "$@"
+  }
+  export -f jq
+  bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$force_payload" 2>&1
+)
+rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "jq failed"; then
+  ok "deny() falls back when jq -cn returns non-JSON with exit 0"
+else
+  fail "deny() malformed jq output check failed (rc=$rc, out=$out)"
+fi
+
+out=$(
+  cd "$hook_cwd"
+  jq() {
+    if [ "${1:-}" = "-cn" ] && [ "${3:-}" = "reason" ]; then
+      echo '{"decision":"allow"}'
+      return 0
+    fi
+    command jq "$@"
+  }
+  export -f jq
+  bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$force_payload" 2>&1
+)
+rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "jq failed"; then
+  ok "deny() falls back when jq -cn returns non-deny JSON"
+else
+  fail "deny() non-deny JSON check failed (rc=$rc, out=$out)"
+fi
+
+# 31. Builtin stdin reader works without cat, drains large input under pipefail, and denies NUL (kills S2)
+nocat_repo="$root/no-cat-repo"
+make_repo "$nocat_repo"
+printf '#!/bin/bash\nexit 2\n' > "$nocat_repo/.agents/hooks/guard-collaborative-git.sh"
+printf '#!/bin/bash\nexit 0\n' > "$nocat_repo/.agents/hooks/guard-protected-paths.sh"
+chmod 755 "$nocat_repo/.agents/hooks/guard-collaborative-git.sh" "$nocat_repo/.agents/hooks/guard-protected-paths.sh"
+nocat_force_payload=$(agy_run_payload "$nocat_repo" "echo ${big_cmd:0:90000} && git push --force origin feat/test")
+out=$(
+  set -uo pipefail
+  cd "$nocat_repo/.agents"
+  command() {
+    if [ "${1:-}" = "-v" ] && [ "${2:-}" = "cat" ]; then return 1; fi
+    builtin command "$@"
+  }
+  cat() { return 127; }
+  export -f command cat
+  printf '%s' "$nocat_force_payload" | bash "$nocat_repo/.agents/hooks/agy-pretool-adapter.sh" 2>&1
+)
+rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "refused command (exit 2)"; then
+  ok "adapter denies large payload without cat under pipefail"
+else
+  fail "adapter without cat deny check failed (rc=$rc, out=$out)"
+fi
+
+nocat_read_payload=$(jq -cn --arg cwd "$repo" --arg path "${big_cmd:0:90000}" '{cwd:$cwd,hookEventName:"PreToolUse",toolCall:{name:"read_file",args:{Path:$path}}}')
+out=$(
+  set -uo pipefail
+  cd "$hook_cwd"
+  command() {
+    if [ "${1:-}" = "-v" ] && [ "${2:-}" = "cat" ]; then return 1; fi
+    builtin command "$@"
+  }
+  cat() { return 127; }
+  export -f command cat
+  printf '%s' "$nocat_read_payload" | bash "$hook_cwd/hooks/agy-pretool-adapter.sh" 2>&1
+)
+rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ]; then
+  ok "adapter passes large non-run_command payload without cat under pipefail"
+else
+  fail "adapter without cat pass check failed (rc=$rc, out=$out)"
+fi
+
+out=$(cd "$hook_cwd" && printf '{"a":"b"\0"c"}' | bash "$hook_cwd/hooks/agy-pretool-adapter.sh" 2>&1)
+rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "NUL"; then
+  ok "adapter denies raw NUL byte in stdin"
+else
+  fail "raw NUL stdin test failed (rc=$rc, out=$out)"
+fi
+
+# 32. Preprocessing counts against the deadline (kills S3)
+pre_repo="$root/preproc-timeout"
+pre_g1_ran="$root/preproc-g1.ran"
+pre_jq_slept="$root/preproc-jq.slept"
+export pre_jq_slept
+make_repo "$pre_repo"
+cat > "$pre_repo/.agents/hooks/guard-collaborative-git.sh" <<SH
+#!/bin/bash
+: > "$pre_g1_ran"
+exit 0
+SH
+chmod 755 "$pre_repo/.agents/hooks/guard-collaborative-git.sh"
+pre_payload=$(agy_run_payload "$pre_repo" "pwd")
+out=$(
+  cd "$pre_repo/.agents"
+  jq() {
+    if [ ! -f "$pre_jq_slept" ]; then
+      : > "$pre_jq_slept"
+      command sleep 2
+    fi
+    command jq "$@"
+  }
+  export -f jq
+  AGY_ADAPTER_TIMEOUT=1 bash "$pre_repo/.agents/hooks/agy-pretool-adapter.sh" <<< "$pre_payload" 2>&1
+)
+rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "guard timed out" \
+  && [ ! -f "$pre_g1_ran" ]; then
+  ok "denies before starting guard 1 when preprocessing exceeds deadline"
+else
+  fail "preprocessing deadline test failed (rc=$rc, g1_ran=$(test -f "$pre_g1_ran" && echo yes || echo no), out=$out)"
+fi
+
+# 33. Missing sleep denies up front (kills S4a) and broken sleep in watcher fails closed (kills S4b)
+out=$(
+  set -uo pipefail
+  cd "$hook_cwd"
+  command() {
+    if [ "${1:-}" = "-v" ] && [ "${2:-}" = "sleep" ]; then return 1; fi
+    builtin command "$@"
+  }
+  export -f command
+  printf '%s' "$big_pipe_payload" | bash "$hook_cwd/hooks/agy-pretool-adapter.sh" 2>&1
+)
+rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "sleep"; then
+  ok "denies when required executable sleep is missing"
+else
+  fail "missing sleep test failed (rc=$rc, out=$out)"
+fi
+
+bsleep_repo="$root/broken-sleep"
+make_repo "$bsleep_repo"
+printf '#!/bin/bash\nexit 0\n' > "$bsleep_repo/.agents/hooks/guard-collaborative-git.sh"
+printf '#!/bin/bash\nperl -e "sleep 15"\nexit 0\n' > "$bsleep_repo/.agents/hooks/guard-protected-paths.sh"
+chmod 755 "$bsleep_repo/.agents/hooks/guard-collaborative-git.sh" "$bsleep_repo/.agents/hooks/guard-protected-paths.sh"
+bsleep_payload=$(agy_run_payload "$bsleep_repo" "pwd")
+t0=$SECONDS
+out=$(
+  cd "$bsleep_repo/.agents"
+  sleep() { return 127; }
+  export -f sleep
+  AGY_ADAPTER_TIMEOUT=10 bash "$bsleep_repo/.agents/hooks/agy-pretool-adapter.sh" <<< "$bsleep_payload" 2>&1
+)
+rc=$?
+elapsed=$((SECONDS - t0))
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "guard timed out" \
+  && [ "$elapsed" -lt 6 ]; then
+  ok "watcher fails closed when sleep fails at runtime (${elapsed}s)"
+else
+  fail "broken sleep in watcher test failed (rc=$rc, elapsed=${elapsed}s, out=$out)"
+fi
+
+# 34. Remaining time recomputed after temp-file setup (kills S5)
+setup_repo="$root/setup-timeout"
+setup_g1_ran="$root/setup-g1.ran"
+setup_mk_slept="$root/setup-mk.slept"
+export setup_mk_slept
+setup_tdir="$root/tmp-setup-tmo"
+mkdir -p "$setup_tdir"
+make_repo "$setup_repo"
+cat > "$setup_repo/.agents/hooks/guard-collaborative-git.sh" <<SH
+#!/bin/bash
+: > "$setup_g1_ran"
+exit 0
+SH
+chmod 755 "$setup_repo/.agents/hooks/guard-collaborative-git.sh"
+setup_payload=$(agy_run_payload "$setup_repo" "pwd")
+out=$(
+  cd "$setup_repo/.agents"
+  mktemp() {
+    if [ ! -f "$setup_mk_slept" ]; then
+      : > "$setup_mk_slept"
+      command sleep 2
+    fi
+    command mktemp "$@"
+  }
+  export -f mktemp
+  TMPDIR="$setup_tdir" AGY_ADAPTER_TIMEOUT=1 bash "$setup_repo/.agents/hooks/agy-pretool-adapter.sh" <<< "$setup_payload" 2>&1
+)
+rc=$?
+leftovers=$(ls -A "$setup_tdir")
+if [ "$rc" -eq 0 ] \
+  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+  && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "guard timed out" \
+  && [ ! -f "$setup_g1_ran" ] \
+  && [ -z "$leftovers" ]; then
+  ok "denies and cleans temp files when temp-file setup exhausts deadline"
+else
+  fail "setup deadline recompute test failed (rc=$rc, g1_ran=$(test -f "$setup_g1_ran" && echo yes || echo no), leftovers='$leftovers', out=$out)"
+fi
+
+# 35. Physical path ending in trailing newline via symlink denies (kills S6)
+nl_phys="$root/nl-phys"
+make_repo "$nl_phys"
+mkdir -p "$nl_phys/sub" "$nl_phys/"$'sub\n'
+ln -s $'sub\n' "$nl_phys/slink"
+
+expect_deny "denies symlink resolving to physical path ending in newline (pwd)" "$nl_phys/.agents" \
+  "$(agy_run_payload_with_cwd "$nl_phys" "pwd" '"slink"')" \
+  "control characters"
+
+expect_deny "denies symlink resolving to physical path ending in newline (write)" "$nl_phys/.agents" \
+  "$(agy_run_payload_with_cwd "$nl_phys" "echo x > ../CLAUDE.md" '"slink"')" \
+  "control characters"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

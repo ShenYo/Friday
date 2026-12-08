@@ -16,6 +16,15 @@ set -uo pipefail
 PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"
 export PATH
 
+# Total deadline below agy's 30 s hook timeout so slow preprocessing, setup,
+# or a slow guard denies instead of timing out and failing open. Tests may
+# lower (never raise) via env.
+timeout_s=25
+if [[ "${AGY_ADAPTER_TIMEOUT:-}" =~ ^[1-9][0-9]*$ ]] && [ "$AGY_ADAPTER_TIMEOUT" -le 25 ]; then
+  timeout_s=$AGY_ADAPTER_TIMEOUT
+fi
+deadline=$((SECONDS + timeout_s))
+
 pass() {
   exit 0
 }
@@ -25,7 +34,8 @@ deny() {
   local json
   if command -v jq >/dev/null 2>&1; then
     if json=$(jq -cn --arg reason "$reason" '{decision:"deny",reason:$reason}' 2>/dev/null) \
-      && [ -n "$json" ]; then
+      && [ -n "$json" ] \
+      && [ "$(printf '%s\n' "$json" | jq -esr 'if length == 1 and (.[0] | type == "object" and .decision == "deny" and (.reason | type == "string")) then "ok" else empty end' 2>/dev/null)" = "ok" ]; then
       printf '%s\n' "$json"
     else
       printf '{"decision":"deny","reason":"jq failed; refusing"}\n'
@@ -37,18 +47,24 @@ deny() {
   exit 0
 }
 
-if ! command -v cat >/dev/null 2>&1; then
-  deny "required executable unavailable: cat"
-fi
+# Drain stdin using a bash builtin so external cat is not needed and large
+# payloads never hit a broken pipe on early deny.
+input=""
+chunk=""
+had_raw_nul=0
+while IFS= read -r -d '' chunk; do
+  had_raw_nul=1
+  input="${input}${chunk}"
+done
+input="${input}${chunk}"
 
-input=$(cat) || deny "unable to read hook payload"
-
-for required in jq git bash mktemp perl; do
+for required in jq git bash mktemp perl sleep; do
   if ! command -v "$required" >/dev/null 2>&1; then
     deny "required executable unavailable: $required"
   fi
 done
 
+[ "$had_raw_nul" -eq 0 ] || deny "invalid hook payload: contains NUL byte"
 [ -n "$input" ] || deny "empty hook payload"
 
 printf '%s' "$input" | jq -e 'type == "object"' >/dev/null 2>&1 \
@@ -104,17 +120,28 @@ else
   raw_cwd="$cwd"
 fi
 
-phys_cwd=$(cd -P "$raw_cwd" 2>/dev/null && pwd -P) \
+phys_cwd=$(cd -P "$raw_cwd" 2>/dev/null && pwd -P && printf x) \
   || deny "hook payload cwd does not exist: $raw_cwd"
-logical_phys=$(cd -L "$raw_cwd" 2>/dev/null && pwd -P) \
+phys_cwd=${phys_cwd%x}
+phys_cwd=${phys_cwd%$'\n'}
+
+logical_phys=$(cd -L "$raw_cwd" 2>/dev/null && pwd -P && printf x) \
   || deny "hook payload cwd does not exist: $raw_cwd"
+logical_phys=${logical_phys%x}
+logical_phys=${logical_phys%$'\n'}
+
 if [ "$phys_cwd" != "$logical_phys" ]; then
   deny "ambiguous symlink traversal in hook payload cwd: $raw_cwd"
 fi
+printf '%s' "$phys_cwd" | jq -Rs -e '(explode | any(. < 32 or . == 127)) | not' >/dev/null 2>&1 \
+  || deny "resolved hook payload cwd contains disallowed control characters"
 effective_cwd="$phys_cwd"
 
-script_path=$(perl -MCwd=abs_path -e 'my $p = abs_path($ARGV[0]); exit 1 unless defined $p; print $p' -- "${BASH_SOURCE[0]:-$0}" 2>/dev/null) \
+script_path=$(perl -MCwd=abs_path -e 'my $p = abs_path($ARGV[0]); exit 1 unless defined $p; print $p, "x"' -- "${BASH_SOURCE[0]:-$0}" 2>/dev/null) \
   || deny "unable to resolve adapter path"
+script_path=${script_path%x}
+printf '%s' "$script_path" | jq -Rs -e '(explode | any(. < 32 or . == 127)) | not' >/dev/null 2>&1 \
+  || deny "resolved adapter path contains disallowed control characters"
 adapter_dir=$(dirname "$script_path")
 [ -d "$adapter_dir" ] || deny "unable to resolve adapter directory"
 
@@ -122,18 +149,9 @@ bash_payload=$(jq -cn --arg cmd "$command_line" --arg cwd "$effective_cwd" \
   '{tool_name:"Bash",cwd:$cwd,tool_input:{command:$cmd}}') \
   || deny "unable to build guard payload"
 
-# Total deadline below agy's 30 s hook timeout so a slow guard denies instead
-# of timing out and failing open. Tests may lower (never raise) via env.
-timeout_s=25
-if [[ "${AGY_ADAPTER_TIMEOUT:-}" =~ ^[1-9][0-9]*$ ]] && [ "$AGY_ADAPTER_TIMEOUT" -le 25 ]; then
-  timeout_s=$AGY_ADAPTER_TIMEOUT
-fi
-deadline=$((SECONDS + timeout_s))
-
 run_guard_with_timeout() {
   local guard_path=$1
-  local rem=$2
-  local in_file out_file flag_file guard_pid watcher_pid rc timed_out
+  local rem in_file out_file flag_file guard_pid watcher_pid rc timed_out
 
   in_file=$(mktemp "${TMPDIR:-/tmp}/agy-guard-in.XXXXXX") || deny "unable to create temporary file"
   out_file=$(mktemp "${TMPDIR:-/tmp}/agy-guard-out.XXXXXX") || { rm -f "$in_file"; deny "unable to create temporary file"; }
@@ -141,6 +159,12 @@ run_guard_with_timeout() {
   rm -f "$flag_file"
 
   printf '%s' "$bash_payload" >"$in_file"
+
+  rem=$((deadline - SECONDS))
+  if [ "$rem" -le 0 ]; then
+    rm -f "$in_file" "$out_file" "$flag_file"
+    deny "guard timed out"
+  fi
 
   (
     cd "$effective_cwd" || exit 1
@@ -150,14 +174,15 @@ run_guard_with_timeout() {
 
   (
     spid=""
-    trap 'if [ -n "$spid" ]; then kill -TERM "$spid" 2>/dev/null || true; fi; exit 0' TERM INT
+    stopped=0
+    trap 'stopped=1; if [ -n "$spid" ]; then kill -TERM "$spid" 2>/dev/null || true; fi; exit 0' TERM INT
     sleep "$rem" &
     spid=$!
-    wait "$spid" 2>/dev/null || exit 0
-    if kill -0 "$guard_pid" 2>/dev/null; then
+    wait "$spid" 2>/dev/null
+    if [ "$stopped" -eq 0 ] && kill -0 "$guard_pid" 2>/dev/null; then
       : >"$flag_file"
       kill -TERM -- -"$guard_pid" 2>/dev/null || kill -TERM "$guard_pid" 2>/dev/null || true
-      sleep 1
+      sleep 1 2>/dev/null || true
       kill -KILL -- -"$guard_pid" 2>/dev/null || kill -KILL "$guard_pid" 2>/dev/null || true
     fi
   ) </dev/null >/dev/null 2>&1 &
@@ -173,11 +198,14 @@ run_guard_with_timeout() {
   if [ -f "$flag_file" ]; then
     timed_out=1
     if kill -0 -- -"$guard_pid" 2>/dev/null; then
-      sleep 1
+      sleep 1 2>/dev/null || true
       kill -KILL -- -"$guard_pid" 2>/dev/null || true
     fi
   fi
-  guard_output=$(cat "$out_file" 2>/dev/null || true)
+  guard_output=""
+  if [ -r "$out_file" ]; then
+    IFS= read -r -d '' guard_output <"$out_file" || true
+  fi
   rm -f "$in_file" "$out_file" "$flag_file"
 
   if [ "$timed_out" -eq 1 ]; then
@@ -198,7 +226,7 @@ for guard_name in guard-collaborative-git.sh guard-protected-paths.sh; do
   fi
 
   guard_output=""
-  run_guard_with_timeout "$guard_path" "$rem"
+  run_guard_with_timeout "$guard_path"
   guard_rc=$?
 
   if [ "$guard_rc" -ne 0 ]; then

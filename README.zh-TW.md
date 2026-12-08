@@ -58,7 +58,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 - managed core：20 個檔案，列在 [`bin/managed-core.txt`](./bin/managed-core.txt)。
   `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個，`.agents/docs/dispatch.md` 是第 19 個，`.agents/hooks/agy-pretool-adapter.sh` 是第 20 個。
 - 已發行 `v1.0.0` 與 `v1.0.1`（2026-10-25），`v1.1.0` 與 `v1.1.1`（2026-10-26）、`v1.1.2`（2026-11-03）、`v1.1.3`（2026-11-04），
-  `v1.1.4`（2026-11-10），`v1.2.0`（2026-11-11），`v1.3.0`（2026-11-13），`v1.4.0`（2026-11-22），`v1.5.0`（2026-11-25）、`v1.6.0`（2026-11-27），以及 `v1.7.0`（2026-12-08）：
+  `v1.1.4`（2026-11-10），`v1.2.0`（2026-11-11），`v1.3.0`（2026-11-13），`v1.4.0`（2026-11-22），`v1.5.0`（2026-11-25），`v1.6.0`（2026-11-27），以及 `v1.7.0`（2026-12-08）：
   `v1.1.0` 帶來 `.agents/bin/setup.sh`、`CLAUDE.md` seed 與以 release 為準的安裝（`install.sh` 安裝 release，而不是 checkout）。
   consumer 只以 release 接收 managed core（見 [發行版本（Releases）](./docs/releases.md#releases)）。
   `v1.2.0` 把 protected-paths guard 與 `github-pr-verify` 收進 managed core。`v1.3.0` 讓該 guard 跟著 Bash 指令裡的 `cd` 與 `pushd`。
@@ -66,7 +66,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
   `v1.5.0` 補強 protected-paths guard（更多寫入寫法、續行），並新增 default branch 的 ruleset seed。
   `v1.6.0` 讓 agent 的 auto-merge 受新的 `.agents/bin/check-auto-merge` 把關，新增 `.agents/auto-merge` 退出用的 seed，
   並讓 protected-paths 掃描對很長的 clause 維持線性。`v1.7.0` 新增 `agy` `run_command` guard adapter、含 model 表 seed 的 dispatch tier，
-  以及 `create-pr` 的摘要與風險指引。
+  讓 `setup.sh` 可在 linked worktree 執行，以及 `create-pr` 的摘要與風險指引。
 - 兩個 consumer，`pet_care` 與 Finance，都記錄 `v1.6.0`。`v1.7.0` 改了 managed-core 檔案，`friday-propagate` 會在各自開 sync PR；
   `.agents/hooks.json` 與 `.agents/model-routing.md` 兩個 seed 要手動複製（見 [v1.7.0 的 release note](./docs/changelog/v1.md#v170-2026-12-08)）。
 - `main` 上要求 CI：ubuntu 與 macos 的測試、shellcheck 與 gitleaks

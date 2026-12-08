@@ -86,7 +86,7 @@ In place:
   protected-paths guard (more write spellings, line continuations) and added a default-branch ruleset seed. `v1.6.0` gated agent
   auto-merge on the new `.agents/bin/check-auto-merge` script, added the `.agents/auto-merge` opt-out seed, and kept the
   protected-paths scan linear on a long clause. `v1.7.0` added the `agy` `run_command` guard adapter, dispatch tiers
-  with a model-table seed, and summary and risk guidance in `create-pr`.
+  with a model-table seed, `setup.sh` in a linked worktree, and summary and risk guidance in `create-pr`.
 - Both consumers, `pet_care` and Finance, record `v1.6.0`. `v1.7.0` changed managed-core
   files, so `friday-propagate` opens a sync PR in each; the `.agents/hooks.json` and `.agents/model-routing.md`
   seeds are copied by hand (see the [v1.7.0 note](./docs/changelog/v1.md#v170-2026-12-08)).

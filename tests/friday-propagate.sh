@@ -850,6 +850,10 @@ cat > "$kit/docs/changelog/v1.md" <<'MD'
 - **Check:** chk-for `.agents/auto-merge`.
 - **Capability:** cap-for `.agents/model-routing.md` only.
 - **Action:** act-for `.agents/model-routing.md` only.
+- **Capability:** cap-for `.agents/AGENTS.md` only.
+- **Action:** act-for `.agents/AGENTS.md` only.
+- **Capability:** cap-for `AGENTS.md` only.
+- **Action:** act-for `AGENTS.md` only.
 MD
 gq -C "$kit" add -A; gq -C "$kit" commit -qm "docs: changelog"
 run "$c"
@@ -857,8 +861,12 @@ body="$GH_SHIM_LOG/1.args"
 seed_block() { awk -v h="### \`$2\`" '$0 == h { f = 1; next } /^### / { f = 0 } f' "$1"; }
 check "text: a seed gets the Capability and Action that name it, with a continuation line" \
   bash -c "$(declare -f seed_block); b=\$(seed_block '$body' .agents/auto-merge); printf '%s\n' \"\$b\" | grep -qxF -- '- **Capability:** cap-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qxF -- '- **Action:** act-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qF 'A second line of the action.' && ! printf '%s\n' \"\$b\" | grep -q 'model-routing\|chk-for'"
-check "text: a seed whose release names it nowhere still gets the decline line" \
-  bash -c "$(declare -f seed_block); seed_block '$body' AGENTS.md | grep -q '^Yours after merge'"
+check "text: a path is matched whole: AGENTS.md does not take .agents/AGENTS.md's items" \
+  bash -c "$(declare -f seed_block); b=\$(seed_block '$body' AGENTS.md); printf '%s\n' \"\$b\" | grep -qF 'act-for \`AGENTS.md\` only.' && ! printf '%s\n' \"\$b\" | grep -qF '.agents/'"
+check "text: a seed whose release names it nowhere gets the whole section's items" \
+  bash -c "$(declare -f seed_block); b=\$(seed_block '$body' CLAUDE.md); [ \"\$(printf '%s\n' \"\$b\" | grep -c '^- \*\*Action:\*\*')\" = 4 ] && printf '%s\n' \"\$b\" | grep -q '^Yours after merge'"
+check "text: the quoted instruction is marked as the release's, with the file already here" \
+  bash -c "$(declare -f seed_block); seed_block '$body' .agents/auto-merge | grep -qxF 'The original instruction of release \`v1.0.0\`; the file is already in this pull request:'"
 
 # 42. --dry-run and --status show the seeds a consumer would be offered, and
 #     write nothing. A consumer with seeds to offer is not in sync.
@@ -873,6 +881,186 @@ new_case; new_consumer c1; c="$case_dir/c1"
 PATH="$shim:$PATH" bash "$kit/bin/friday-propagate" --status "$c" > "$case_dir/run.log" 2>&1; rc=$?
 check "status: with nothing to offer the column says none, and the exit is 0" \
   bash -c "grep -q ' none\$' '$case_dir/run.log' && [ $rc = 0 ]"
+
+# --- round 1 of the review of #117 -------------------------------------------
+nothing_opened() { # <consumer>: no pull request, no branch left, on main
+  [ ! -e "$GH_SHIM_LOG/1.args" ] && [ -z "$(git -C "$1" branch --list 'chore/*')" ] && [ "$(git -C "$1" branch --show-current)" = main ]
+}
+refused_saying() { grep -q 'REFUSED' "$case_dir/run.log" && grep -qF -- "$1" "$case_dir/run.log"; }
+push_main() { gq -C "$1" add -A && gq -C "$1" commit -qm "$2" && gq -C "$1" push -q origin main; }
+edit_lock() { jq "$2" "$1/.friday-lock.json" > "$1/.lock.tmp" && mv "$1/.lock.tmp" "$1/.friday-lock.json"; }
+
+# 43. A long seeds_offered list, longer than a pipe holds, with the seeds first:
+#     matching it through a pipe into `grep -q` fails under pipefail every time.
+new_case; new_consumer c1; c="$case_dir/c1"
+edit_lock "$c" '.seeds_offered += [range(20000) | "filler/\(.)"]'
+push_main "$c" "chore: a long record"
+PATH="$shim:$PATH" bash "$kit/bin/friday-propagate" --status "$c" > "$case_dir/run.log" 2>&1; rc=$?
+check "long record: --status offers none of the listed seeds and exits 0" \
+  bash -c "grep -q ' none\$' '$case_dir/run.log' && [ $rc = 0 ]"
+run "$c"
+check "long record: a run offers none of them" \
+  bash -c "grep -q 'in sync — nothing to carry' '$case_dir/run.log' && [ -z \"\$(git -C '$c' branch --list 'chore/*')\" ]"
+
+# 44. A release whose friday-lock predates seeds_offered: propagate sets the
+#     field itself, keeping what was recorded, and a declined seed stays declined.
+new_case; new_consumer c1; c="$case_dir/c1"
+edit_lock "$c" '.seeds_offered = [".agents/gone-seed"]'
+push_main "$c" "chore: a seed an older release offered"
+sed -e 's/,seeds_offered:\$offered}/}/' -e 's/,seeds_offered:(\$ARGS.positional | sort)}/}/' "$kit/bin/friday-lock" > "$case_dir/old-lock"
+cp "$case_dir/old-lock" "$kit/bin/friday-lock"
+gq -C "$kit" commit -qam "bin: a friday-lock from before seeds_offered"
+bump "$(m1 1)" a; release v1.1.0
+check "old lock tool: the pinned friday-lock really writes no seeds_offered" \
+  bash -c "! git -C '$kit' show v1.1.0:bin/friday-lock | grep -q 'seeds_offered:[(\$]'"
+run "$c"
+br=chore/sync-managed-core-v1.1.0
+check "old lock tool: the lock holds every seed of the release and the earlier record, sorted" \
+  bash -c "[ \"\$(git -C '$c' show '$br:.friday-lock.json' | jq -c .seeds_offered)\" = \"\$( { grep '^!' '$kit/bin/managed-core.txt' | sed 's/^!//'; echo .agents/gone-seed; } | LC_ALL=C sort | jq -R . | jq -sc .)\" ]"
+gq -C "$c" merge -q --no-edit "$br" && gq -C "$c" push -q origin main
+git -C "$c" rm -q .agents/auto-merge && push_main "$c" "chore: decline a seed"
+bump "$(m1 1)" b; release v1.2.0
+run "$c"
+check "old lock tool: the declined seed is not offered on the next run" \
+  bash -c "[ -e '$GH_SHIM_LOG/2.args' ] && ! git -C '$c' cat-file -e 'chore/sync-managed-core-v1.2.0:.agents/auto-merge' 2>/dev/null && ! grep -q 'Seeds offered' '$GH_SHIM_LOG/2.args'"
+
+# 45. A seed is written only as a new file in real directories.
+new_case; new_consumer c1; c="$case_dir/c1"
+printf 'not a directory\n' > "$c/.github"; push_main "$c" "chore: a file named .github"; legacy "$c"
+bump "$(m1 1)" a; release v1.1.0
+run --dry-run "$c"
+check "parent is a file: --dry-run reports the refusal, not a pull request" \
+  bash -c "grep -q 'REFUSED' '$case_dir/run.log' && ! grep -q 'would open' '$case_dir/run.log'"
+run "$c"; rc=$?
+check "parent is a file: refused, naming the path" refused_saying "'.github' is tracked and is not a directory"
+check "parent is a file: nothing opened, no branch, back on main, tree clean" \
+  bash -c "$(declare -f nothing_opened); GH_SHIM_LOG='$GH_SHIM_LOG'; [ $rc != 0 ] && nothing_opened '$c' && [ -z \"\$(git -C '$c' status --porcelain)\" ]"
+new_case; new_consumer c1; c="$case_dir/c1"; mkdir "$case_dir/outside"
+ln -s ../outside "$c/.github"; push_main "$c" "chore: .github points outside"; legacy "$c"
+bump "$(m1 1)" a; release v1.1.0
+run "$c"
+check "parent is a tracked link out of the repository: refused" refused_saying "'.github' is tracked and is not a directory"
+check "parent is a tracked link: nothing was written outside" bash -c "[ -z \"\$(ls -A '$case_dir/outside')\" ]"
+check "parent is a tracked link: nothing opened, no branch left" nothing_opened "$c"
+new_case; new_consumer c1; c="$case_dir/c1"; mkdir "$case_dir/outside"
+printf '.claude\n' > "$c/.gitignore"; push_main "$c" "chore: ignore .claude"; legacy "$c"
+ln -s ../outside "$c/.claude"
+bump "$(m1 1)" a; release v1.1.0
+run "$c"
+check "parent is an ignored link: refused, and nothing written outside" \
+  bash -c "grep -qF \"'.claude' is a link or a file, not a directory\" '$case_dir/run.log' && [ -z \"\$(ls -A '$case_dir/outside')\" ]"
+check "parent is an ignored link: nothing opened, no branch left" nothing_opened "$c"
+
+# 46. A seed that does not reach the index as the release holds it -- here the
+#     consumer's own clean filter -- refuses and leaves nothing behind.
+new_case; new_consumer c1; c="$case_dir/c1"
+printf '.agents/auto-merge filter=mangle\n' > "$c/.gitattributes"; push_main "$c" "chore: a filter"; legacy "$c"
+git -C "$c" config filter.mangle.clean 'sed s/o/0/g'
+bump "$(m1 1)" a; release v1.1.0
+run "$c"
+check "filtered seed: refused" refused_saying 'not staged as the release holds it'
+check "filtered seed: nothing opened, no branch, tree clean, no seed left" \
+  bash -c "$(declare -f nothing_opened); GH_SHIM_LOG='$GH_SHIM_LOG'; nothing_opened '$c' && [ -z \"\$(git -C '$c' status --porcelain)\" ] && [ ! -e '$c/.agents/auto-merge' ] && [ ! -e '$c/AGENTS.md' ]"
+
+# 47. A file already at a seed path, ignored: found before any branch is made.
+ignore_seed() { printf '.agents/auto-merge\n' > "$1/.gitignore"; push_main "$1" "chore: ignore a seed path"; legacy "$1"; }
+new_case; new_consumer c1; c="$case_dir/c1"; ignore_seed "$c"
+printf 'mine\n' > "$c/.agents/auto-merge"
+bump "$(m1 1)" a; release v1.1.0
+run --dry-run "$c"
+check "ignored file at a seed path: --dry-run reports the refusal, not a pull request" \
+  bash -c "grep -q 'REFUSED' '$case_dir/run.log' && ! grep -q 'would open' '$case_dir/run.log'"
+run "$c"
+check "ignored file at a seed path: refused with what is there" \
+  refused_saying '.agents/auto-merge: something is already there, ignored or untracked'
+check "ignored file at a seed path: not called a later change" \
+  bash -c "! grep -q 'after it was checked' '$case_dir/run.log'"
+check "ignored file at a seed path: kept, nothing opened, no branch left" \
+  bash -c "$(declare -f nothing_opened); GH_SHIM_LOG='$GH_SHIM_LOG'; nothing_opened '$c' && [ \"\$(cat '$c/.agents/auto-merge')\" = mine ]"
+
+# 48. The consumer ignores a seed path: the seed is committed all the same.
+new_case; new_consumer c1; c="$case_dir/c1"; ignore_seed "$c"
+bump "$(m1 1)" a; release v1.1.0
+run "$c"
+check "ignored seed path: the offered seed is on the branch" \
+  bash -c "git -C '$c' show 'chore/sync-managed-core-v1.1.0:.agents/auto-merge' | cmp -s - '$kit/payload/.agents/auto-merge'"
+
+# 49. A file that appears at a seed path after the first look is not overwritten.
+new_case; new_consumer c1; c="$case_dir/c1"; ignore_seed "$c"
+bump "$(m1 1)" a; release v1.1.0
+cat > "$c/.git/hooks/post-checkout" <<EOF
+#!/bin/sh
+case "\$(git symbolic-ref --short -q HEAD)" in chore/sync-managed-core-*)
+  [ -e "$case_dir/made" ] || { touch "$case_dir/made"; printf 'CONCURRENT\n' > .agents/auto-merge; } ;;
+esac
+EOF
+chmod +x "$c/.git/hooks/post-checkout"
+run "$c"
+check "late file at a seed path: refused" refused_saying 'changed in the consumer after it was checked: .agents/auto-merge'
+check "late file at a seed path: kept, nothing opened, no branch left" \
+  bash -c "$(declare -f nothing_opened); GH_SHIM_LOG='$GH_SHIM_LOG'; nothing_opened '$c' && [ \"\$(cat '$c/.agents/auto-merge')\" = CONCURRENT ]"
+
+# 50. The branch is cut only from the origin/main the seeds were read from.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+echo local > "$c/local.txt"; gq -C "$c" add -A && gq -C "$c" commit -qm "feat: not pushed"
+bump "$(m1 1)" a; release v1.1.0
+run "$c"
+check "unpushed commit on main: refused, nothing opened, no branch left" \
+  bash -c "$(declare -f nothing_opened); GH_SHIM_LOG='$GH_SHIM_LOG'; grep -q 'local main is not the origin/main' '$case_dir/run.log' && nothing_opened '$c'"
+# origin/main records a seed as declined between the run's fetch and its pull.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+bump "$(m1 1)" a; release v1.1.0
+git clone -q "$c.git" "$case_dir/elsewhere"
+edit_lock "$case_dir/elsewhere" '.seeds_offered = [".agents/auto-merge"]'
+gq -C "$case_dir/elsewhere" commit -qam "chore: decline a seed"
+real_git=$(command -v git); mkdir "$case_dir/gitshim"
+cat > "$case_dir/gitshim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" pull "*) [ -e "$case_dir/pushed" ] || { touch "$case_dir/pushed"; "$real_git" -C "$case_dir/elsewhere" push -q origin main; } ;; esac
+exec "$real_git" "\$@"
+EOF
+chmod +x "$case_dir/gitshim/git"
+PATH="$case_dir/gitshim:$shim:$PATH" bash "$kit/bin/friday-propagate" "$c" > "$case_dir/run.log" 2>&1
+check "origin moved before the pull: it really did" test -e "$case_dir/pushed"
+check "origin moved before the pull: refused, nothing opened, no branch left" \
+  bash -c "$(declare -f nothing_opened); GH_SHIM_LOG='$GH_SHIM_LOG'; grep -q 'REFUSED' '$case_dir/run.log' && nothing_opened '$c'"
+
+# 51. A seeds-only commit and body are worded for what happened: nothing was
+#     behind and no path was named.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+run "$c"
+git -C "$c" log -1 --format=%B chore/friday-seeds-v1.0.0 > "$case_dir/msg"
+check "seeds-only wording: the commit says neither behind nor a named path" \
+  bash -c "grep -q 'managed core in sync' '$case_dir/msg' && ! grep -qE 'as behind|named each path' '$case_dir/msg'"
+check "seeds-only wording: nor does the body, and it lists no moved managed file" \
+  bash -c "! grep -qE 'as .?behind|named each path|whose content moved' '$GH_SHIM_LOG/1.args'"
+
+# 52. The fetch is announced by --dry-run, and its failure does not refuse a
+#     consumer that has nothing to carry.
+new_case; new_consumer c1; c="$case_dir/c1"
+run --dry-run "$c"
+check "dry run: says it fetches origin main" grep -q 'dry run: fetches origin main' "$case_dir/run.log"
+mv "$c.git" "$c.git.away"
+run "$c"; rc=$?
+check "in sync, fetch fails: skipped as before, with a note about the seeds" \
+  bash -c "[ $rc = 0 ] && grep -q 'in sync — nothing to carry' '$case_dir/run.log' && grep -q 'seeds not checked' '$case_dir/run.log' && grep -q 'skipped=1 refused=0' '$case_dir/run.log'"
+
+# 53. The refusals a sync has apply to a seeds-only run too.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+echo scratch > "$c/scratch.txt"
+run "$c"
+check "seeds-only, dirty tree: refused, nothing opened" \
+  bash -c "grep -q 'the working tree is not clean' '$case_dir/run.log' && [ ! -e '$GH_SHIM_LOG/1.args' ]"
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+git -C "$c" branch chore/friday-seeds-v1.0.0
+run "$c"
+check "seeds-only, branch exists: refused, nothing opened" \
+  bash -c "grep -qF \"branch 'chore/friday-seeds-v1.0.0' already exists\" '$case_dir/run.log' && [ ! -e '$GH_SHIM_LOG/1.args' ]"
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+git -C "$c" switch -q -c feature
+run "$c"
+check "seeds-only, not on main: refused, nothing opened" \
+  bash -c "grep -qF \"on 'feature', not main\" '$case_dir/run.log' && [ ! -e '$GH_SHIM_LOG/1.args' ]"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

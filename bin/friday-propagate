@@ -17,15 +17,23 @@
 # is `behind`, branch from its main, copy the managed-core files whose content
 # moved, refresh the lock, commit, push and open a pull request.
 #
+# Each consumer that is `in sync` or `behind` is also fetched (`git fetch origin
+# main`, which updates its origin/main and FETCH_HEAD), in a --dry-run too, to
+# decide which seeds to offer. When that fetch fails, an `in sync` consumer is
+# skipped with a note and a `behind` one is refused. The sync branch is cut only
+# from a local main that equals the origin/main just read.
+#
 # Seeds (the `!` entries of managed-core.txt) are offered, never carried. A seed
 # of the release that does not exist on the consumer's origin/main, and that the
 # consumer's lock does not list in `seeds_offered`, is written once, byte for
-# byte, into the same pull request; the lock then records every seed of the
-# release as offered, so a seed the consumer deletes from the branch is not
-# offered again. A seed that exists is never read, compared or changed. A
-# consumer that is `in sync` but has seeds to offer gets a seeds-only pull
-# request on `chore/friday-seeds-<tag>`. A consumer whose lock predates the field
-# is offered every missing seed once.
+# byte, into the same pull request; this script then records in the lock every
+# seed of the release as offered, beside those recorded before, whatever the
+# pinned friday-lock writes, so a seed the consumer deletes from the branch is
+# not offered again. A seed is written only as a new file in real directories:
+# anything else in its way refuses the consumer. A seed that exists is never
+# read, compared or changed. A consumer that is `in sync` but has seeds to offer
+# gets a seeds-only pull request on `chore/friday-seeds-<tag>`. A consumer whose
+# lock predates the field is offered every missing seed once.
 #
 # What it never does:
 #
@@ -209,9 +217,39 @@ offers_at() {
     | jq -r '.seeds_offered? // [] | if type == "array" then .[] | strings else empty end' 2>/dev/null)
   for rel in ${seeds+"${seeds[@]}"}; do
     git -C "$target" cat-file -e "$commit:$rel" 2>/dev/null && continue
-    printf '%s\n' "$offered" | grep -qxF -- "$rel" && continue
+    # No pipe: under pipefail, a `grep -q` that exits on its match fails the
+    # writer, and a listed seed would be offered again.
+    case $'\n'"$offered"$'\n' in *$'\n'"$rel"$'\n'*) continue ;; esac
     offers+=("$rel")
   done
+}
+# Why <rel> cannot be written into <target> as a new file; nothing when it can.
+# A parent that is not a real directory -- on <commit> or on disk -- would send
+# the write elsewhere or fail it, and anything at the path itself would be
+# overwritten. With `early` (before the pull) a path the index tracks is left to
+# the pull, which may remove it; it is looked at again afterwards.
+seed_blocker() { # <target> <commit> <rel> [early]
+  local target=$1 commit=$2 rest=$3 early=${4:-} path="" kind
+  while [ -n "$rest" ]; do
+    path=${path:+$path/}${rest%%/*}
+    case "$rest" in */*) rest=${rest#*/} ;; *) rest="" ;; esac
+    if [ -n "$rest" ]; then
+      kind=$(git -C "$target" ls-tree "$commit" -- "$path" | awk '{ print $2 }')
+      case "$kind" in ''|tree) ;; *) echo "'$path' is tracked and is not a directory"; return ;; esac
+      [ -L "$target/$path" ] || { [ -e "$target/$path" ] && [ ! -d "$target/$path" ]; } || continue
+    else
+      [ -e "$target/$path" ] || [ -L "$target/$path" ] || continue
+    fi
+    [ -z "$early" ] || ! git -C "$target" ls-files --error-unmatch -- "$path" >/dev/null 2>&1 || continue
+    if [ -n "$rest" ]; then echo "'$path' is a link or a file, not a directory"
+    else echo "something is already there, ignored or untracked"; fi
+    return
+  done
+}
+# Back to main, and drop the branch this run made. Nothing was committed to it,
+# and left behind it would refuse the next run as "already exists".
+abandon_branch() { # <target> <branch>
+  git -C "$1" checkout -q main && git -C "$1" branch -q -d "$2"
 }
 
 # --status: read-only table, one row per consumer; see the header.
@@ -335,7 +373,16 @@ seed_offer_text() {
   sect=$(printf '%s\n' "$changelog" | seed_section "$added" | sed 1d)
   items() {
     printf '%s\n' "$sect" | awk -v p="$1" '
-      function flush() { if (g != "" && (p == "" || index(g, p))) printf "%s", out; g = ""; out = "" }
+      # The path as a whole token: `AGENTS.md` is not named by `.agents/AGENTS.md`.
+      function names(s,    o, i) {
+        s = " " s " "
+        for (o = 1; (i = index(substr(s, o), p)); o = i + 1) {
+          i += o - 1
+          if (substr(s, i - 1, 1) ~ /[` \t\n]/ && substr(s, i + length(p), 1) ~ /[` \t\n]/) return 1
+        }
+        return 0
+      }
+      function flush() { if (g != "" && (p == "" || names(g))) printf "%s", out; g = ""; out = "" }
       /^- \*\*Capability:\*\*/ { flush() }
       { g = g $0 "\n" }
       /^- \*\*(Capability|Action):\*\*/ { keep = 1; out = out $0 "\n"; next }
@@ -345,7 +392,7 @@ seed_offer_text() {
   }
   out=$(items "$rel")
   [ -n "$out" ] || out=$(items "")
-  [ -z "$out" ] || printf 'From release `%s`:\n\n%s\n' "$added" "$out"
+  [ -z "$out" ] || printf 'The original instruction of release `%s`; the file is already in this pull request:\n\n%s\n' "$added" "$out"
 }
 # The changelog is read from main's commit at the start of the run
 # ($changelog_commit), not from the pinned tag: a Seed changes section added
@@ -391,6 +438,7 @@ prev_release() {
 }
 
 opened=0; skipped=0; refused=0
+! $dry_run || echo "dry run: fetches origin main in each consumer it would judge (updates origin/main and FETCH_HEAD); writes nothing else."
 
 for target in "$@"; do
   [ -d "$target" ] || { echo "friday-propagate: no such path: $target" >&2; refused=$((refused + 1)); continue; }
@@ -434,13 +482,20 @@ for target in "$@"; do
       refused=$((refused + 1)); continue ;;
   esac
 
-  # The seeds to offer are read from the consumer's origin/main, which is what
-  # the branch will start from, not from whatever is checked out.
-  if ! ferr=$(git -C "$target" fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main 2>&1); then
-    note "REFUSED — cannot fetch origin main to decide which seeds to offer: $(printf '%s\n' "$ferr" | sed -n '/./{p;q;}')"
+  # The seeds to offer are read from the consumer's origin/main, not from
+  # whatever is checked out; the branch is cut only from that same commit.
+  if ! ferr=$(git -C "$target" fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main 2>&1) \
+     || ! om=$(git -C "$target" rev-parse --verify -q "refs/remotes/origin/main^{commit}"); then
+    ferr=$(printf '%s\n' "$ferr" | sed -n '/./{p;q;}')
+    if $seeds_only; then
+      note "in sync — nothing to carry"
+      note "seeds not checked: cannot fetch origin main: $ferr"
+      skipped=$((skipped + 1)); continue
+    fi
+    note "REFUSED — cannot fetch origin main to decide which seeds to offer: $ferr"
     refused=$((refused + 1)); continue
   fi
-  offers_at "$target" refs/remotes/origin/main
+  offers_at "$target" "$om"
   if $seeds_only && [ ${#offers[@]} -eq 0 ]; then
     note "in sync — nothing to carry"; skipped=$((skipped + 1)); continue
   fi
@@ -499,6 +554,18 @@ for target in "$@"; do
     printf '    %s\n' "${offers[@]}"
   fi
 
+  blocked=()
+  for rel in ${offers+"${offers[@]}"}; do
+    why=$(seed_blocker "$target" "$om" "$rel" early)
+    [ -z "$why" ] || blocked+=("$rel: $why")
+  done
+  if [ ${#blocked[@]} -gt 0 ]; then
+    note "REFUSED — a seed cannot be written as a new file:"
+    printf '    %s\n' "${blocked[@]}"
+    note "Commit, move or remove what is in the way, then run again. Nothing was written."
+    refused=$((refused + 1)); continue
+  fi
+
   if [ -n "$(git -C "$target" status --porcelain 2>/dev/null)" ]; then
     note "REFUSED — the working tree is not clean. Commit or stash first."
     refused=$((refused + 1)); continue
@@ -537,20 +604,24 @@ for target in "$@"; do
   again_state=$(printf '%s' "$again" | sed -n 's/^status: //p')
   want_state=behind
   ! $seeds_only || want_state="in sync"
-  offers_before=${offers[*]:-}
-  offers_at "$target" refs/remotes/origin/main
   moved_again=()
   for rel in "${managed[@]}"; do
     [ -f "$target/$rel" ] || { moved_again+=("$rel"); continue; }
     blob "$rel" | cmp -s - "$target/$rel" || moved_again+=("$rel")
   done
-  if [ "$again_state" != "$want_state" ] || [ "${moved_again[*]:-}" != "${moved[*]:-}" ] \
-     || [ "${offers[*]:-}" != "$offers_before" ]; then
+  if [ "$again_state" != "$want_state" ] || [ "${moved_again[*]:-}" != "${moved[*]:-}" ]; then
     note "REFUSED — after pulling main the consumer reads '${again_state:-unknown}', not what was checked:"
     printf '%s\n' "$again" | sed -n -E '/^(DRIFTED|BEHIND|RETIRED)/,/^$/p' | sed 's/^/    /'
-    [ "${offers[*]:-}" = "$offers_before" ] || note "    the seeds to offer changed: ${offers[*]:-none}"
-    git -C "$target" checkout -q main
+    abandon_branch "$target" "$branch"
     note "Nothing was written; the consumer is back on main. Run it again."
+    refused=$((refused + 1)); continue
+  fi
+  # The seeds were decided on one commit of origin/main. A local main with
+  # commits of its own, or an origin that moved before the pull, is another.
+  if [ "$(git -C "$target" rev-parse main)" != "$om" ]; then
+    note "REFUSED — local main is not the origin/main the seeds were read from (it has commits origin lacks, or origin moved during the run)."
+    abandon_branch "$target" "$branch"
+    note "Nothing was written; the consumer is back on main."
     refused=$((refused + 1)); continue
   fi
 
@@ -574,32 +645,49 @@ for target in "$@"; do
     fi
     [ -z "$(git -C "$target" status --porcelain -- "$rel")" ] || changed_since="$changed_since $rel"
   done
-  # An offered seed must not exist here, tracked or not: a file ignored by the
-  # consumer's .gitignore would pass the status check and be overwritten.
+  # Nor may anything have appeared in a seed's way: a file ignored by the
+  # consumer's .gitignore would pass a status check and be overwritten.
   for rel in ${offers+"${offers[@]}"}; do
-    if [ -e "$target/$rel" ] || [ -L "$target/$rel" ]; then changed_since="$changed_since $rel"; fi
+    [ -z "$(seed_blocker "$target" "$om" "$rel")" ] || changed_since="$changed_since $rel"
   done
   if [ -n "$changed_since" ]; then
     note "REFUSED — changed in the consumer after it was checked:$changed_since"
-    git -C "$target" checkout -q main
+    abandon_branch "$target" "$branch"
     note "Nothing was written; the consumer is back on main with the change in place."
     refused=$((refused + 1)); continue
   fi
 
+  # Seeds are written once, byte for byte with the mode the payload holds, and
+  # staged with -f so a consumer's .gitignore cannot leave one out of the
+  # commit while the lock below records it as offered. They go first: they are
+  # the only paths that did not exist, so when one does not reach the index as
+  # the release holds it, removing what this run created undoes everything.
+  for rel in ${offers+"${offers[@]}"}; do
+    mkdir -p "$target/$(dirname "$rel")" &&
+      blob "$rel" > "$target/$rel.friday-sync.$$" && mv -f "$target/$rel.friday-sync.$$" "$target/$rel" &&
+      { if [ "$(blob_mode "$rel")" = 100755 ]; then chmod +x "$target/$rel"; else chmod -x "$target/$rel"; fi; } &&
+      git -C "$target" add -f -- "$rel"
+  done
+  unstaged=""
+  for rel in ${offers+"${offers[@]}"}; do
+    want="$(blob_mode "$rel") $(blob "$rel" | git -C "$target" hash-object --stdin)"
+    [ "$(git -C "$target" ls-files -s -- "$rel" | awk '{ print $1 " " $2 }')" = "$want" ] || unstaged="$unstaged $rel"
+  done
+  if [ -n "$unstaged" ]; then
+    note "REFUSED — not staged as the release holds it (a filter or setting of this repository?):$unstaged"
+    for rel in "${offers[@]}"; do
+      git -C "$target" reset -q -- "$rel"
+      rm -f -- "${target:?}/${rel:?}" "${target:?}/${rel:?}.friday-sync.$$"
+    done
+    abandon_branch "$target" "$branch"
+    note "Nothing was committed; the consumer is back on main."
+    refused=$((refused + 1)); continue
+  fi
   for rel in ${moved+"${moved[@]}"}; do
     mkdir -p "$target/$(dirname "$rel")"
     blob "$rel" > "$target/$rel.friday-sync.$$" && mv -f "$target/$rel.friday-sync.$$" "$target/$rel"
     if [ "$(blob_mode "$rel")" = 100755 ]; then chmod +x "$target/$rel"; else chmod -x "$target/$rel"; fi
     git -C "$target" add "$rel"
-  done
-  # Seeds are written once, byte for byte with the mode the payload holds, and
-  # staged with -f so a consumer's .gitignore cannot leave one out of the
-  # commit while the lock below records it as offered.
-  for rel in ${offers+"${offers[@]}"}; do
-    mkdir -p "$target/$(dirname "$rel")"
-    blob "$rel" > "$target/$rel.friday-sync.$$" && mv -f "$target/$rel.friday-sync.$$" "$target/$rel"
-    if [ "$(blob_mode "$rel")" = 100755 ]; then chmod +x "$target/$rel"; else chmod -x "$target/$rel"; fi
-    git -C "$target" add -f -- "$rel"
   done
   # What the consumer held before, read before the lock is rewritten: the pull
   # request lists what changed since it. Its release when it has one, else its
@@ -670,8 +758,18 @@ No changelog entry of a release in this range has a Seed changes section. Ask th
   # Recorded from the index -- exactly what this commit will hold -- not from
   # the working tree, where an edit nobody staged would be written into the
   # lock and read back as drift by everyone who checks out the branch.
-  FRIDAY_LOCK_FROM_INDEX=1 bash "$LOCK" write "$target" >/dev/null
-  git -C "$target" add -- "$CONSUMER_LOCK"
+  # `seeds_offered` is set here, not left to the pinned friday-lock: one from a
+  # release cut before the field writes none, and a declined seed would return.
+  # It is what origin/main already recorded plus every seed of this release.
+  if ! { FRIDAY_LOCK_FROM_INDEX=1 bash "$LOCK" write "$target" >/dev/null \
+         && jq --slurpfile before <(git -C "$target" show "$om:$CONSUMER_LOCK" 2>/dev/null) \
+              '.seeds_offered = ([$before[] | .seeds_offered? | arrays | .[] | strings] + $ARGS.positional | unique)' \
+              --args ${seeds+"${seeds[@]}"} < "$target/$CONSUMER_LOCK" > "$target/$CONSUMER_LOCK.friday-sync.$$" \
+         && mv -f "$target/$CONSUMER_LOCK.friday-sync.$$" "$target/$CONSUMER_LOCK" \
+         && git -C "$target" add -- "$CONSUMER_LOCK"; }; then
+    note "REFUSED — could not write the lock; the copied files are staged on '$branch', nothing was committed or pushed"
+    refused=$((refused + 1)); continue
+  fi
 
   list=$(printf '  %s\n' ${moved+"${moved[@]}"})
   if [ ${#moved[@]} -eq 0 ] && [ ${#added[@]} -gt 0 ]; then
@@ -715,12 +813,33 @@ Yours after merge. To decline it, delete the file from this branch before mergin
   if $seeds_only; then
     subject="chore(agents): offer the Friday seeds this repository lacks ($tag)"
     intro="Offer the consumer-owned seeds of Friday $tag that this repository does not
-have. No managed-core file changed; only the files below and the lock did."
+have. No managed-core file changed; only the seeds below and the lock did."
+    detail="$offered_commit
+friday-lock reports the managed core in sync. These seeds are absent from
+origin/main, and the lock there does not record them as offered."
+    body_intro="\`friday-lock\` reported this repository as \`$state\`: no managed-core file moved, and this
+pull request only offers seeds. A seed or overlay this repository already has is never touched, and a
+missing seed is offered once."
   else
     subject="chore(agents): sync the managed core to Friday $tag"
     intro="Adopt the managed-core files whose content moved in Friday. Only the
 files below changed; this repository's own seeds and overlays are
 untouched, except that a seed it lacks is offered once, as below."
+    detail="
+$list
+$offered_commit
+The lock is what identified them: friday-lock reported this repository
+as behind and named each path before anything was copied."
+    body_intro="Managed-core files whose content moved:
+
+\`\`\`
+$moved_body
+\`\`\`
+
+\`friday-lock\` reported this repository as \`$state\` and named each path
+before anything was copied. A seed or overlay this repository already has is
+never touched — only managed core is ever carried, and a missing seed is
+offered once."
   fi
   # Files Friday stopped managing are left exactly where they are: deleting
   # them is the owner's call, so the pull request names them instead.
@@ -745,11 +864,7 @@ $retired_list
 $subject
 
 $intro
-
-$list
-$offered_commit
-The lock is what identified them: friday-lock reported this repository
-as behind and named each path before anything was copied.
+$detail
 
 Byte-identical to Friday release $tag, payload at $payload_commit.
 ${FRIDAY_PROPAGATE_TRAILERS:+
@@ -779,16 +894,7 @@ MSG
     --title "$subject" \
     --body "Opened by \`friday-propagate\` from Friday release \`$tag\` (commit \`$tree\`, payload last changed in \`$payload_commit\`).
 
-Managed-core files whose content moved:
-
-\`\`\`
-$moved_body
-\`\`\`
-
-\`friday-lock\` reported this repository as \`$state\` and named each path
-before anything was copied. A seed or overlay this repository already has is
-never touched — only managed core is ever carried, and a missing seed is
-offered once.
+$body_intro
 $offered_body
 $changes_note
 

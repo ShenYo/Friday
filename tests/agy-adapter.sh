@@ -403,8 +403,9 @@ else
 fi
 
 # A launcher that denies without reading its input breaks the writer's pipe;
-# a large payload makes that certain on every platform.
-big_cmd=$(head -c 200000 /dev/zero | tr '\0' a)
+# a payload larger than a pipe buffer (64 KiB) makes that certain on every
+# platform, and under Linux's 128 KiB limit on one argument.
+big_cmd=$(head -c 100000 /dev/zero | tr '\0' a)
 out=$(cd "$missing_adapter/.agents" && agy_run_payload "$missing_adapter" "$big_cmd" | "$launcher_sh" -c "$launcher_cmd" 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ]; then

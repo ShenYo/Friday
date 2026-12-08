@@ -26,46 +26,49 @@ clone by `setup.sh`; they are not payload files.
 
 ## How a change reaches a consumer
 
-Friday never writes to a consumer directly. Every change travels as a release
-and then as a pull request that a person merges:
+After the install, nothing reaches a consumer's `main` unless a person merges
+it there. A change travels as a release and then as a pull request:
 
 1. **A change merges into Friday's `main`** through a reviewed pull request.
    Its changelog entry goes under `## Unreleased`.
 2. **A release is cut.** The release pull request names the version. After it
-   merges, the owner names the tag and its commit; the annotated tag carries the
-   changelog entry, and a GitHub Release is created from it
-   ([Releases](./releases.md#releases)). A change on `main` with no release
-   never reaches a consumer.
-3. **The maintainer runs `bin/friday-propagate`** on their own machine, against
-   each consumer's local clone. It is a Friday tool, not a file a consumer
-   receives, and it runs locally rather than in CI because of the access it
-   needs ([why](./updating-consumers.md#why-this-is-a-local-command-and-not-a-ci-bot)).
-4. **Each consumer that is behind gets one pull request**: the managed-core
-   files whose content moved, the refreshed `.friday-lock.json`, and the
-   release's Seed changes text in the body. A consumer that is in sync gets
-   nothing; a drifted one is refused
-   ([the full list](./updating-consumers.md#carrying-a-change-out-to-consumers)).
+   merges, the owner tags it, or an agent does once the owner names the tag and
+   its commit; the annotated tag carries the changelog entry, and a GitHub
+   Release is created from it ([Releases](./releases.md#releases)).
+   Propagation carries only releases: a change on `main` with no release
+   reaches a consumer only through a deliberate `install.sh --working-tree`.
+3. **The owner, as maintainer, runs `bin/friday-propagate`** on their own
+   machine, against each consumer's local clone. It is a Friday tool, not a
+   file a consumer receives, and it runs locally rather than in CI because of
+   the access it needs
+   ([why](./updating-consumers.md#why-this-is-a-local-command-and-not-a-ci-bot)).
+4. **Each consumer whose managed core is behind gets one pull request** on a
+   branch it creates and pushes. The pull request holds the managed-core files
+   whose content moved and the refreshed `.friday-lock.json`. Its body lists
+   the Friday commits, any retired files, and the Seed changes sections of every
+   release between the consumer's recorded release and the new one, or says
+   `Seed changes: none`. A consumer that is in sync gets nothing; a drifted one
+   is refused ([the full list](./updating-consumers.md#carrying-a-change-out-to-consumers)).
 5. **The consumer's owner reviews and merges it.** Propagation never merges,
    never force-pushes and never touches an existing branch.
 
-Between releases, the consumer learns where it stands without anyone running
-anything:
-
-- **`friday-behind`**, a seed workflow, runs weekly. It opens or updates one
-  issue when the managed core is behind Friday's latest release, and changes no
-  file ([details](./updating-consumers.md#being-told-you-are-behind)).
-- **A drift check** is the consumer's own overlay, not a Friday file. A consumer
-  may add a CI job that fails when a managed-core file no longer matches the
-  sha256 its `.friday-lock.json` records; `friday-lock check` reports the same
-  thing locally.
+Between releases, a consumer that took the `friday-behind` seed (and has
+Issues enabled) is told where it stands without anyone running anything. The
+workflow runs weekly, runs `friday-lock check` against Friday's latest release,
+and opens or updates one issue whenever the result is not `in sync`: behind,
+drifted, tag-moved, retired, ahead or diverged. It changes no file
+([details](./updating-consumers.md#being-told-you-are-behind)). A consumer may
+also add its own CI job that compares the managed core with the sha256s in its
+lock on every pull request; that job is the consumer's overlay, not a Friday
+file.
 
 | Step | Who | Where |
 | --- | --- | --- |
 | Change, review, merge | an agent and the owner | Friday |
-| Release: tag and GitHub Release | the maintainer, after the owner names tag and commit | Friday |
-| Sync pull request | `friday-propagate`, run by the maintainer | each consumer |
+| Release: tag and GitHub Release | the owner, or an agent once the owner names tag and commit | Friday |
+| Sync pull request | `friday-propagate`, run by the owner | each consumer |
 | Review, merge, seed edits | the consumer's owner | each consumer |
-| Behind notice, and any drift check the consumer added | the consumer's CI | each consumer |
+| Not-in-sync notice, and any drift check the consumer added | the consumer's CI | each consumer |
 
 ### Seeds lag by design
 
@@ -77,39 +80,51 @@ keeps that release's seeds, or its own edited versions of them, while its
 managed core moves on.
 
 A release that touches a seed must say what a consumer has to do. CI's
-`seed-changes` job runs `bin/friday-seed-check`, which fails when a release's
-changelog entry has no `### Seed changes` section. Propagation copies that
-section into each sync pull request, and the consumer's owner makes the edit in
-the same pull request ([format](../CHANGELOG.md#seed-changes)).
+`seed-changes` job runs `bin/friday-seed-check`, which fails when an entry
+whose range changed a seed has no `### Seed changes` section with its four
+fields: Capability, Who is affected, Action, Check
+([format](../CHANGELOG.md#seed-changes)). Propagation copies those sections into
+the sync pull request, and the consumer's owner makes the edits in the same
+pull request.
+
+That note travels only with a sync pull request, and a sync pull request needs
+a managed-core change. A release that changes only seeds leaves every consumer
+`in sync`: propagation opens nothing, `friday-behind` stays quiet, and the
+Seed changes text reaches a consumer with the next release that moves a
+managed-core file.
 
 | Case | What happens today |
 | --- | --- |
 | The release adds a seed the consumer does not have | copied by hand, as the Seed changes section says |
 | The release changes a seed the consumer never edited | edited by hand, as the Seed changes section says |
 | The release changes a seed the consumer edited | merged by hand: the consumer's version and the new seed are reconciled by the owner |
+| A seed becomes managed core, and the consumer has its own version | propagation sees the file as drifted and refuses; the owner reconciles it by hand |
 
-The hand step is easy to miss. After v1.7.0 both consumers still lacked seeds
-from v1.6.0 and v1.7.0. Work to automate the first case is tracked in
+The hand step is easy to miss, and existing consumers have missed seeds this
+way. Automating the first case is tracked in
 [#117](https://github.com/ShenYo/Friday/issues/117).
 
 ### Core or seed: deciding for a new file
 
-[`bin/managed-core.txt`](../bin/managed-core.txt) decides each payload file's
-kind once, when the file is added. A file it does not list fails the tools, so
-nothing reaches a consumer unclassified. Choose by one question: must each
-project be able to change this file?
+A new payload file is classified when it is added: in
+[`bin/managed-core.txt`](../bin/managed-core.txt), which the tools read (a
+file it does not list fails them), and in the hand-kept inventory in
+`tests/install-smoke.sh`. Changing a file's kind later is possible but costs
+every consumer a reconciliation (the last row above). Choose by one question:
+must each project be able to change this file?
 
-- **No: make it managed core.** Every release carries it, and the drift check
-  keeps it exact.
+- **No: make it managed core.** Every release carries it, and the lock records
+  its sha256, so any edit in a consumer shows as drift.
 - **Yes: make it a seed, and keep it thin.** A seed should hold only what
   differs per project: a setting, a list, or a pointer into the core. Shared
   rules belong in a core document that the seed points to. For example,
   `.agents/AGENTS.md` routes to the core documents under `.agents/docs/`, so
   most rule changes reach consumers without a hand edit.
 
-The tier-to-model table, `.agents/model-routing.md`, is a seed so that a vendor's
-model change does not need a release and a sync pull request in every consumer.
-Making it managed core is tracked, deferred, in
+The tier-to-model table, `.agents/model-routing.md`, is a seed for two
+reasons: a vendor's model change then needs no release and no sync pull
+request in every consumer, and each project can tune its own tiers. Making it
+managed core is tracked, deferred, in
 [#118](https://github.com/ShenYo/Friday/issues/118).
 
 ## The tools, and when each runs

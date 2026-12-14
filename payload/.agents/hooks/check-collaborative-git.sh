@@ -134,6 +134,41 @@ if [ -f .codex/config.toml ] \
   fail "Codex config contains inline hooks"
 fi
 
+agy_adapter=.agents/hooks/agy-pretool-adapter.sh
+test -f "$agy_adapter" || fail "agy adapter missing"
+test -r "$agy_adapter" || fail "agy adapter is not readable"
+test -f .agents/hooks.json || fail "agy hooks configuration missing"
+jq -es 'length == 1' .agents/hooks.json >/dev/null 2>&1 \
+  || fail "agy hooks configuration is not valid JSON"
+agy_path_prefix='PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"'
+jq -e '
+  def agy_guard:
+    type == "object" and
+    .type == "command" and
+    (.command | type == "string") and
+    (.command | startswith($prefix)) and
+    (.command | contains("command -v \"$required\"")) and
+    (.command | contains("repo_root=\"$(git rev-parse --show-toplevel 2>/dev/null)\"")) and
+    (.command | contains("; adapter_path=\"$repo_root/.agents/hooks/agy-pretool-adapter.sh\"; ")) and
+    (.command | contains("if [ ! -f \"$adapter_path\" ] || [ ! -r \"$adapter_path\" ]; then ")) and
+    (.command | endswith("; exec bash \"$adapter_path\"")) and
+    .timeout == 30;
+  type == "object" and
+  any(.[];
+    type == "object" and
+    .disabled != true and
+    .enabled != false and
+    (.PreToolUse | type == "array") and
+    any(.PreToolUse[];
+      type == "object" and
+      .matcher == "run_command" and
+      (.hooks | type == "array") and
+      any(.hooks[]; agy_guard)
+    )
+  )
+' --arg prefix "$agy_path_prefix" .agents/hooks.json >/dev/null \
+  || fail "agy PreToolUse guard is not wired"
+
 run_codex_command() {
   local launcher=$1 payload=$2 expected=$3 path=$4 cwd=$5 output exit_code
 

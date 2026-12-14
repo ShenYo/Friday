@@ -129,6 +129,7 @@ new_existing() {
   jq '.hooks.PreToolUse += [{"matcher":"Write","hooks":[{"type":"command","command":"true"}]}]' \
     "$source_root/payload/.claude/settings.json" > "$t/.claude/settings.json"
   cp "$source_root/payload/.codex/hooks.json" "$t/.codex/hooks.json"
+  cp "$source_root/payload/.agents/hooks.json" "$t/.agents/hooks.json"
   gq -C "$t" add -A; gq -C "$t" commit -q -m "chore: our own agent files"
 }
 inst() { # <args...>: runs the kit's install.sh (or ${kit_dir}'s); sets rc, log
@@ -159,7 +160,7 @@ managed_match() { # <tag> <target>
   done < <(managed_rels)
 }
 kit_state() { printf '%s|%s|%s\n' "$(git -C "$kit" symbolic-ref --short -q HEAD)" "$(git -C "$kit" rev-parse HEAD)" "$(git -C "$kit" status --porcelain)"; }
-seed_sum() { (cd "$1" && cat AGENTS.md CLAUDE.md .agents/AGENTS.md .gitignore .claude/settings.json .codex/hooks.json | cksum); }
+seed_sum() { (cd "$1" && cat AGENTS.md CLAUDE.md .agents/AGENTS.md .gitignore .claude/settings.json .codex/hooks.json .agents/hooks.json | cksum); }
 payload_commit() { git -C "$kit" log -1 --format=%H "$1" -- payload/; }
 # Every line of the log is one the managed-only preview is allowed to print.
 only_identical_and_seed() { ! grep -v -e '^IDENTICAL ' -e '^SEED ' -e '^release: ' "$1" | grep -q .; }

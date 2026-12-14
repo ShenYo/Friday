@@ -648,6 +648,77 @@ fi
 grep -q 'Codex PreToolUse guard is not wired' "$run/codex-launcher-failure.log"
 cp "$run/codex-hooks.before" "$run/fresh/.codex/hooks.json"
 cmp "$run/codex-hooks.before" "$run/fresh/.codex/hooks.json"
+cp "$run/fresh/.agents/hooks.json" "$run/agy-hooks.before"
+jq '."project-hooks" = {"PreToolUse":[{"matcher":"write_file","hooks":[{"type":"command","command":"true"}]}]}' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+(cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh)
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+mv "$run/fresh/.agents/hooks.json" "$run/agy-hooks.moved"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-hooks-missing-failure.log" 2>&1; then
+  echo 'FAIL: missing agy hooks configuration was accepted' >&2; exit 1
+fi
+grep -q 'agy hooks configuration missing' "$run/agy-hooks-missing-failure.log"
+mv "$run/agy-hooks.moved" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+printf '{not-json\n' > "$run/fresh/.agents/hooks.json"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-hooks-invalid-json-failure.log" 2>&1; then
+  echo 'FAIL: invalid agy hooks JSON was accepted' >&2; exit 1
+fi
+grep -q 'agy hooks configuration is not valid JSON' "$run/agy-hooks-invalid-json-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("adapter_path=\"\\$repo_root/.agents/hooks/agy-pretool-adapter.sh\""; "adapter_path=\"$repo_root/.agents/hooks/other-adapter.sh\"")' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+! cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+grep -Fq 'agy-pretool-adapter.sh' "$run/fresh/.agents/hooks.json"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-launcher-deny-only-failure.log" 2>&1; then
+  echo 'FAIL: agy launcher mentioning adapter only in deny message was accepted' >&2; exit 1
+fi
+grep -q 'agy PreToolUse guard is not wired' "$run/agy-launcher-deny-only-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".PreToolUse[0].matcher = "read_file"' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-matcher-failure.log" 2>&1; then
+  echo 'FAIL: wrong agy PreToolUse matcher was accepted' >&2; exit 1
+fi
+grep -q 'agy PreToolUse guard is not wired' "$run/agy-matcher-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("; exec bash \"\\$adapter_path\"$"; "; exit 0")' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+! cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-no-exec-failure.log" 2>&1; then
+  echo 'FAIL: agy launcher without exec bash adapter_path was accepted' >&2; exit 1
+fi
+grep -q 'agy PreToolUse guard is not wired' "$run/agy-no-exec-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+agy_adapter="$run/fresh/.agents/hooks/agy-pretool-adapter.sh"
+mv "$agy_adapter" "$run/agy-adapter.before"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-adapter-missing-failure.log" 2>&1; then
+  echo 'FAIL: missing agy adapter was accepted' >&2; exit 1
+fi
+grep -q 'agy adapter missing' "$run/agy-adapter-missing-failure.log"
+mv "$run/agy-adapter.before" "$agy_adapter"
+if [ -r "$agy_adapter" ]; then
+  chmod 000 "$agy_adapter"
+  if [ ! -r "$agy_adapter" ]; then
+    if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-adapter-unreadable-failure.log" 2>&1; then
+      chmod 755 "$agy_adapter"
+      echo 'FAIL: unreadable agy adapter was accepted' >&2; exit 1
+    fi
+    chmod 755 "$agy_adapter"
+    grep -q 'agy adapter is not readable' "$run/agy-adapter-unreadable-failure.log"
+  else
+    chmod 755 "$agy_adapter"
+  fi
+fi
 cp "$run/fresh/.agents/AGENTS.md" "$run/active-router.before"
 printf '%s\n' 'Legacy route: .agents/docs/git-commit.md' >> "$run/fresh/.agents/AGENTS.md"
 if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/active-router-failure.log" 2>&1; then

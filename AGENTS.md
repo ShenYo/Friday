@@ -6,6 +6,9 @@ Friday is the shared baseline for projects. Everything under `payload/`
 existing ones as pull requests. A managed-core change reaches every consumer.
 A consumer-owned file reaches new installs only; see below.
 
+Friday stands alone: it installs, tests and passes CI on a machine with no
+other personal repository, and nothing under `payload/` refers to one.
+
 Git and GitHub operations here follow
 [`payload/.agents/docs/git-guideline/`](payload/.agents/docs/git-guideline/):
 the same rules this repository ships, and the authority on them.

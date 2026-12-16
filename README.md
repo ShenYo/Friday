@@ -23,8 +23,8 @@
   authenticated, with push access to each consumer, to open pull requests;
   the `agy` hook adapter also needs `mktemp`, `perl`, and `sleep`, and denies
   every `agy` `run_command` if any required tool is missing).
-  The test suites pass under Bash 3.2, which macOS ships,
-  and under Bash 5.
+  CI runs the test suites under Bash 3.2, which macOS ships; Bash 5 is not
+  tested while Linux is paused.
 - **What you can rely on.** Releases are versioned `vMAJOR.MINOR.PATCH`, but
   this is not strict semantic versioning: any release that changes a
   consumer-owned seed, a PATCH included, needs a hand edit, which its Seed

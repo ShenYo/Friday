@@ -112,9 +112,9 @@ bash "$FRIDAY/install.sh" --managed-only "$TARGET"
 ```
 
 `--managed-only` 複製 release 的 managed core、執行 `.agents/bin/setup.sh`，並寫入 lock。seeds 不論
-內容為何都仍是你的，預覽會把每一個列出來，讓你看到還有哪些要以人工調和。lock 不會把任何 seed 記為
+內容為何都仍是你的，預覽會把每一個列出來，讓你看到還有哪些要以人工調和。全新安裝不會把任何 seed 記為
 已提供（`seeds_offered: []`），所以下一次 [propagation](#持續保持最新) 會把缺少的每個 seed 提供一次；
-不要的從該 branch 刪掉：
+不要的從該 branch 刪掉。若已有 lock，則保留該 lock 已列出的 seed，所以你拒絕過的仍不會再被提供：
 
 ```
 NEW .agents/docs/agent-rules.md

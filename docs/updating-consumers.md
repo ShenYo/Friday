@@ -36,8 +36,9 @@ is written into the sync pull request (or a seeds-only pull request, on `chore/f
 when nothing else is behind), under its own heading with its release's Capability and Action
 text. It is yours after merge. To decline it, delete the file from the branch before merging:
 the lock records the offer, so it is not offered again. A lock from before the field gets every
-missing seed offered once, and so does a `--managed-only` install, which records no seed as
-offered (`seeds_offered: []`): delete from the branch any it does not want. `--dry-run` and
+missing seed offered once, and so does a fresh `--managed-only` install, which records none
+(`seeds_offered: []`); over an existing lock it keeps the seeds that lock already lists. Delete
+from the branch any it does not want. `--dry-run` and
 `--status` list what would be offered.
 
 To decide that, a run and a `--dry-run` fetch each consumer's `origin main` (updating its

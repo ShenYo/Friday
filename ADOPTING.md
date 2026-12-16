@@ -146,9 +146,10 @@ bash "$FRIDAY/install.sh" --managed-only "$TARGET"
 
 `--managed-only` copies the managed core of the release, runs `.agents/bin/setup.sh`
 and writes the lock. The seeds stay yours, whatever they hold, and the preview
-lists each one so you see what is left to reconcile by hand. The lock records none
-of them as offered (`seeds_offered: []`), so the next [propagation](#staying-current)
-offers each missing one once; delete from its branch any you do not want:
+lists each one so you see what is left to reconcile by hand. A fresh install records
+none of them as offered (`seeds_offered: []`), so the next [propagation](#staying-current)
+offers each missing one once; delete from its branch any you do not want. Over an
+existing lock, it keeps the seeds that lock already lists, so one you declined stays declined:
 
 ```
 NEW .agents/docs/agent-rules.md

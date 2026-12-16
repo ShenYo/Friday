@@ -700,7 +700,7 @@ fi
 if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-no-exec-failure.log" 2>&1; then
   echo 'FAIL: agy launcher without exec bash adapter_path was accepted' >&2; exit 1
 fi
-grep -q 'agy launcher did not emit valid deny JSON' "$run/agy-no-exec-failure.log"
+grep -q "agy launcher command differs from Friday's launcher" "$run/agy-no-exec-failure.log"
 cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 jq '."friday-guards".enabled = false' \
@@ -748,7 +748,7 @@ fi
 if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-early-exit-failure.log" 2>&1; then
   echo 'FAIL: agy launcher with early exit 0 was accepted' >&2; exit 1
 fi
-grep -q 'agy launcher did not emit valid deny JSON' "$run/agy-early-exit-failure.log"
+grep -q "agy launcher command differs from Friday's launcher" "$run/agy-early-exit-failure.log"
 cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("export PATH; "; "export PATH; [ -n \"${SKIP_GUARD:-}\" ] && exit 0; ")' \
@@ -763,6 +763,22 @@ fi
 grep -q "agy launcher command differs from Friday's launcher" "$run/agy-skip-guard-failure.log"
 cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+# A launcher that differs is never run: an added command must not execute.
+jq --arg marker "$run/agy-launcher-ran" '."friday-guards".PreToolUse[0].hooks[0].command |= sub("export PATH; "; "export PATH; : > \"" + $marker + "\"; ")' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"; then
+  echo 'FAIL: agy hooks mutation did not apply' >&2; exit 1
+fi
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-extra-command-failure.log" 2>&1; then
+  echo 'FAIL: agy launcher with an added command was accepted' >&2; exit 1
+fi
+grep -q "agy launcher command differs from Friday's launcher" "$run/agy-extra-command-failure.log"
+if [ -e "$run/agy-launcher-ran" ]; then
+  echo "FAIL: the self-check ran a launcher that differs from Friday's" >&2; exit 1
+fi
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("; exit 0; fi; exec bash"; "; exit 1; fi; exec bash")' \
   "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
 mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
@@ -772,7 +788,7 @@ fi
 if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-adapter-exit1-failure.log" 2>&1; then
   echo 'FAIL: agy launcher exiting 1 on missing adapter was accepted' >&2; exit 1
 fi
-grep -q 'agy launcher returned 1, expected 0 with deny JSON' "$run/agy-adapter-exit1-failure.log"
+grep -q "agy launcher command differs from Friday's launcher" "$run/agy-adapter-exit1-failure.log"
 cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("for required in git bash;"; "for required in git;")' \
@@ -784,7 +800,7 @@ fi
 if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-drop-bash-failure.log" 2>&1; then
   echo 'FAIL: agy launcher dropping bash from required check was accepted' >&2; exit 1
 fi
-grep -Eq 'agy launcher returned [1-9][0-9]*, expected 0 with deny JSON' "$run/agy-drop-bash-failure.log"
+grep -q "agy launcher command differs from Friday's launcher" "$run/agy-drop-bash-failure.log"
 cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("for required in git bash;"; "for required in bash;")' \
@@ -796,7 +812,7 @@ fi
 if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-drop-git-failure.log" 2>&1; then
   echo 'FAIL: agy launcher dropping git from required check was accepted' >&2; exit 1
 fi
-grep -q "agy launcher did not emit valid deny JSON containing 'required executable unavailable: git'" "$run/agy-drop-git-failure.log"
+grep -q "agy launcher command differs from Friday's launcher" "$run/agy-drop-git-failure.log"
 cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 agy_adapter="$run/fresh/.agents/hooks/agy-pretool-adapter.sh"

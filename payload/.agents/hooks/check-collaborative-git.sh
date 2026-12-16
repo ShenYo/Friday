@@ -413,6 +413,14 @@ require_agy_denied() {
     || fail "agy launcher did not emit valid deny JSON containing '$expected_reason' (PATH=$path, cwd=$cwd): stdout=$agy_command_stdout stderr=$agy_command_stderr"
 }
 
+# Compare with Friday's launcher before running anything: a launcher that
+# differs is never executed, so it can neither run extra commands nor hang.
+IFS= read -r agy_expected_launcher <<'EOF'
+PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"; export PATH; for required in git bash; do if ! command -v "$required" >/dev/null 2>&1; then cat >/dev/null 2>&1; printf '{"decision":"deny","reason":"required executable unavailable: %s"}\n' "$required"; exit 0; fi; done; repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || { cat >/dev/null 2>&1; printf '{"decision":"deny","reason":"unable to resolve the Git repository root."}\n'; exit 0; }; adapter_path="$repo_root/.agents/hooks/agy-pretool-adapter.sh"; if [ ! -f "$adapter_path" ] || [ ! -r "$adapter_path" ]; then cat >/dev/null 2>&1; printf '{"decision":"deny","reason":"required adapter unavailable: .agents/hooks/agy-pretool-adapter.sh"}\n'; exit 0; fi; exec bash "$adapter_path"
+EOF
+[ "$agy_launcher" = "$agy_expected_launcher" ] \
+  || fail "agy launcher command differs from Friday's launcher"
+
 agy_harmless_payload=$(jq -cn --arg cwd "$repo_root" \
   '{toolCall:{name:"run_command",args:{CommandLine:"git status"}},cwd:$cwd}')
 agy_force_push_payload=$(jq -cn --arg cwd "$repo_root" \
@@ -442,11 +450,6 @@ broken_agy_adapter_launcher=$(printf '%s' "$agy_launcher" \
   | sed 's@agy-pretool-adapter.sh@missing-adapter.sh@g')
 require_agy_denied "$broken_agy_adapter_launcher" "$agy_harmless_payload" "required adapter unavailable:" /bin "$repo_root"
 
-IFS= read -r agy_expected_launcher <<'EOF'
-PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"; export PATH; for required in git bash; do if ! command -v "$required" >/dev/null 2>&1; then cat >/dev/null 2>&1; printf '{"decision":"deny","reason":"required executable unavailable: %s"}\n' "$required"; exit 0; fi; done; repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || { cat >/dev/null 2>&1; printf '{"decision":"deny","reason":"unable to resolve the Git repository root."}\n'; exit 0; }; adapter_path="$repo_root/.agents/hooks/agy-pretool-adapter.sh"; if [ ! -f "$adapter_path" ] || [ ! -r "$adapter_path" ]; then cat >/dev/null 2>&1; printf '{"decision":"deny","reason":"required adapter unavailable: .agents/hooks/agy-pretool-adapter.sh"}\n'; exit 0; fi; exec bash "$adapter_path"
-EOF
-[ "$agy_launcher" = "$agy_expected_launcher" ] \
-  || fail "agy launcher command differs from Friday's launcher"
 
 set +e
 # This probe is specifically about jq, so the directory must carry the guard's

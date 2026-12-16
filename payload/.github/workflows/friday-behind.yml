@@ -27,7 +27,8 @@ env:
 
 jobs:
   behind:
-    runs-on: ubuntu-latest
+    # macOS: the platform Friday's own CI tests friday-behind-notice on.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:

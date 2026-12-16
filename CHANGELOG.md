@@ -32,8 +32,9 @@ How entries are written:
 
 ## Seed changes
 
-Propagation carries only the managed core and never writes a seed (a `!` entry of
-[`bin/managed-core.txt`](./bin/managed-core.txt)), so a release that changes a seed needs a hand
+Propagation carries only the managed core and never overwrites a seed (a `!` entry of
+[`bin/managed-core.txt`](./bin/managed-core.txt)); it offers a seed a consumer lacks once, and
+records the offer in the lock's `seeds_offered`. A release that *changes* a seed needs a hand
 edit in every consumer. The entry for that release says what, in a fixed section.
 
 An entry is the text under its `## vX.Y.Z (YYYY-MM-DD)` heading (`## Unreleased` before the
@@ -74,7 +75,8 @@ Two tools hold to that rule:
   range that changed seeds and has no section. It reads the changelog from the Friday checkout's
   `HEAD` (`main`) at the commit the run started on, once for all consumers, not from the tag, so a
   section added after a release reaches the body; the managed core, the seeds and the range stay
-  at the pinned release. It still never writes a seed.
+  at the pinned release. It never overwrites a seed; a missing one it offers once, giving each seed
+  the Capability and Action text of the release that added it.
 - The two tools differ on which tags they read for the range and the previous release:
   `bin/friday-propagate` reads only the release tags that are on `origin` as the same tag object,
   and `bin/friday-seed-check`, which has no network, reads every local release tag.

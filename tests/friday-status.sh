@@ -111,8 +111,8 @@ for c in "${consumers[@]}"; do snap "$case_dir/$c" > "$case_dir/$c.before"; done
 run "$case_dir/synced" "$case_dir/behind" "$case_dir/pr" "$case_dir/drift" "$case_dir/feat" "$case_dir/gone"; rc=$?
 for c in "${consumers[@]}"; do snap "$case_dir/$c" > "$case_dir/$c.after"; done
 cat "$case_dir/run.log"
-check "table: the header names the three columns" \
-  bash -c "head -1 '$case_dir/run.log' | grep -q '^CONSUMER *TAG *LOCK *SYNC PR'"
+check "table: the header names the five columns" \
+  bash -c "head -1 '$case_dir/run.log' | grep -q '^CONSUMER *TAG *LOCK *SYNC PR *SEEDS TO OFFER$'"
 check "in sync: the row says in sync, names the tag, and has no PR" \
   bash -c "r=\$(grep '^synced ' '$case_dir/run.log'); echo \"\$r\" | grep -q 'v1.1.0 (on origin, same tag object)' && echo \"\$r\" | grep -q 'in sync' && echo \"\$r\" | grep -q 'none\$'"
 check "behind: the row says behind, and a PR for another branch is not listed" \

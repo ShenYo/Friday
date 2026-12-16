@@ -146,7 +146,10 @@ bash "$FRIDAY/install.sh" --managed-only "$TARGET"
 
 `--managed-only` copies the managed core of the release, runs `.agents/bin/setup.sh`
 and writes the lock. The seeds stay yours, whatever they hold, and the preview
-lists each one so you see what is left to reconcile by hand:
+lists each one so you see what is left to reconcile by hand. A fresh install records
+none of them as offered (`seeds_offered: []`), so the next [propagation](#staying-current)
+offers each missing one once; delete from its branch any you do not want. Over an
+existing lock, it keeps the seeds that lock already lists, so one you declined stays declined:
 
 ```
 NEW .agents/docs/agent-rules.md
@@ -356,16 +359,21 @@ consumer repository's clone.
 
    It opens one pull request in each consumer that is behind, carrying the
    managed-core files that moved. A consumer that is already current is left
-   alone. It never writes a seed. The pull request body carries the
-   `### Seed changes` section of every release in the consumer's range
-   ([the convention](./CHANGELOG.md#seed-changes)), says in one line when no
-   seed changed, and names a release that changed seeds but has no section; the
-   edit is yours to make by hand.
+   alone. It never overwrites a seed. A seed the consumer lacks is offered
+   once, in the same pull request (or a seeds-only one when nothing else moved);
+   delete it from the branch to decline it, and it is not offered again. The
+   pull request body carries the `### Seed changes` section of every release in
+   the consumer's range ([the convention](./CHANGELOG.md#seed-changes)), says in
+   one line when no seed changed, and names a release that changed seeds but has
+   no section; an edit to a seed the consumer already has is yours to make by
+   hand.
 3. To see where each consumer stands (release tag, lock state read from its
-   `origin/main`, open sync pull request) without changing anything, run
+   `origin/main`, open sync pull request, and `SEEDS TO OFFER`) without changing
+   anything, run
    `bash "$FRIDAY/bin/friday-propagate" --status ~/path/to/consumer ...`. It exits
-   `0` when all are in sync, `3` when something is not, `2` on a tool error or an
-   unreadable row.
+   `0` when all are in sync with no seed to offer, `3` when something is not or a
+   consumer has seeds to offer (even with its lock `in sync`), `2` on a tool error
+   or an unreadable row.
 4. Review and merge each pull request. A person does this. Then do step 2 on
    every machine.
 
@@ -414,7 +422,7 @@ on [Releases](https://github.com/ShenYo/Friday/releases).
 bash "$FRIDAY/bin/friday-lock" check "$CONSUMER"
 ```
 
-To see several consumers at once, run `bash "$FRIDAY/bin/friday-propagate" --status <consumer>...`: a read-only table of release tag, lock state and open sync pull request.
+To see several consumers at once, run `bash "$FRIDAY/bin/friday-propagate" --status <consumer>...`: a read-only table of release tag, lock state, open sync pull request and `SEEDS TO OFFER`; a consumer with seeds to offer makes it exit `3`.
 
 `in sync` means current. Every other state, such as `behind` or `tag-moved`, and
 what to do about it, is in

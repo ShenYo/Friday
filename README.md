@@ -17,8 +17,8 @@
   releases* (advanced): see
   [Cutting releases from a fork](./ADOPTING.md#cutting-releases-from-a-fork).
 - **Support.** macOS and Claude Code first. Codex is pending. Linux and Windows
-  are not supported: CI also runs the test suites on ubuntu, but that is not a
-  support promise.
+  are not supported, and CI runs the test suites on macOS only
+  ([#124](https://github.com/ShenYo/Friday/issues/124)).
 - **Prerequisites.** Git, Bash and `jq` (`friday-propagate` also needs `gh`,
   authenticated, with push access to each consumer, to open pull requests;
   the `agy` hook adapter also needs `mktemp`, `perl`, and `sleep`, and denies
@@ -90,8 +90,7 @@ In place:
 - Both consumers, `pet_care` and Finance, record `v1.6.0`. `v1.7.0` changed managed-core
   files, so `friday-propagate` opens a sync PR in each; the `.agents/hooks.json` and `.agents/model-routing.md`
   seeds are copied by hand (see the [v1.7.0 note](./docs/changelog/v1.md#v170-2026-12-08)).
-- CI is required on `main`: the test suites on ubuntu and macos, shellcheck, and
-  gitleaks ([`ci.yml`](./.github/workflows/ci.yml)).
+- CI is required on `main`: the test suites on macOS, shellcheck, and gitleaks ([`ci.yml`](./.github/workflows/ci.yml)).
 
 Known limits and open work:
 

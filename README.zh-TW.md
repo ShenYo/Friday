@@ -13,8 +13,8 @@
 - **兩條路徑。** *使用 `ShenYo/Friday` 的 release*（預設）：安裝最新的 release，之後的 release 以
   pull request 收取；見[選擇路徑](./ADOPTING.zh-TW.md#選擇路徑)。*Fork 並發行自己的 release*（進階）：
   見[從 fork 發行 release](./ADOPTING.zh-TW.md#從-fork-發行-release)。
-- **支援範圍。** 以 macOS 與 Claude Code 為先。Codex 尚待處理。不支援 Linux 與 Windows：CI 也會在
-  ubuntu 上執行測試套件，但那不是支援承諾。
+- **支援範圍。** 以 macOS 與 Claude Code 為先。Codex 尚待處理。不支援 Linux 與 Windows，CI 只在
+  macOS 上執行測試套件（[#124](https://github.com/ShenYo/Friday/issues/124)）。
 - **先備條件。** Git、Bash 與 `jq`（`friday-propagate` 另需 `gh`，須已登入且對每個 consumer 有 push 權限，用來開 pull request；`agy` hook adapter 另需 `mktemp`、`perl` 與 `sleep`，任一必要工具缺漏時會拒絕所有 `agy` `run_command`）。測試套件在
   macOS 內建的 Bash 3.2 與 Bash 5 下都通過。
 - **你可以依賴什麼。** release 的版本號是 `vMAJOR.MINOR.PATCH`，但這不是嚴格的 semantic versioning：任何改動 consumer
@@ -69,7 +69,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
   讓 `setup.sh` 可在 linked worktree 執行，以及 `create-pr` 的摘要與風險指引。
 - 兩個 consumer，`pet_care` 與 Finance，都記錄 `v1.6.0`。`v1.7.0` 改了 managed-core 檔案，`friday-propagate` 會在各自開 sync PR；
   `.agents/hooks.json` 與 `.agents/model-routing.md` 兩個 seed 要手動複製（見 [v1.7.0 的 release note](./docs/changelog/v1.md#v170-2026-12-08)）。
-- `main` 上要求 CI：ubuntu 與 macos 的測試、shellcheck 與 gitleaks
+- `main` 上要求 CI：macOS 上的測試、shellcheck 與 gitleaks
   （[`ci.yml`](./.github/workflows/ci.yml)）。
 
 已知限制與待辦：

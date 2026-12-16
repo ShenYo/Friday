@@ -140,34 +140,35 @@ test -r "$agy_adapter" || fail "agy adapter is not readable"
 test -f .agents/hooks.json || fail "agy hooks configuration missing"
 jq -es 'length == 1' .agents/hooks.json >/dev/null 2>&1 \
   || fail "agy hooks configuration is not valid JSON"
-agy_path_prefix='PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"'
 jq -e '
+  type == "object" and
+  all(.[]; type == "object" and ((has("enabled") | not) or (.enabled | type) == "boolean"))
+' .agents/hooks.json >/dev/null \
+  || fail "agy hooks configuration has a non-object group or non-boolean enabled field"
+agy_path_prefix='PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"'
+agy_launcher_query='
   def agy_guard:
     type == "object" and
     .type == "command" and
     (.command | type == "string") and
     (.command | startswith($prefix)) and
-    (.command | contains("command -v \"$required\"")) and
-    (.command | contains("repo_root=\"$(git rev-parse --show-toplevel 2>/dev/null)\"")) and
     (.command | contains("; adapter_path=\"$repo_root/.agents/hooks/agy-pretool-adapter.sh\"; ")) and
-    (.command | contains("if [ ! -f \"$adapter_path\" ] || [ ! -r \"$adapter_path\" ]; then ")) and
-    (.command | endswith("; exec bash \"$adapter_path\"")) and
     .timeout == 30;
-  type == "object" and
-  any(.[];
-    type == "object" and
-    .disabled != true and
-    .enabled != false and
-    (.PreToolUse | type == "array") and
-    any(.PreToolUse[];
-      type == "object" and
-      .matcher == "run_command" and
-      (.hooks | type == "array") and
-      any(.hooks[]; agy_guard)
-    )
-  )
-' --arg prefix "$agy_path_prefix" .agents/hooks.json >/dev/null \
+  [ .[]
+    | select(type == "object" and ((has("enabled") | not) or .enabled == true) and (.PreToolUse | type == "array"))
+    | .PreToolUse[]
+    | select(type == "object" and .matcher == "run_command" and (.hooks | type == "array"))
+    | .hooks[]
+    | select(agy_guard)
+    | .command
+  ]
+'
+agy_launcher_count=$(jq -r "$agy_launcher_query | length" --arg prefix "$agy_path_prefix" .agents/hooks.json)
+[ "$agy_launcher_count" -eq 1 ] \
   || fail "agy PreToolUse guard is not wired"
+agy_launcher=$(jq -r "$agy_launcher_query | .[0]" --arg prefix "$agy_path_prefix" .agents/hooks.json)
+[ -n "$agy_launcher" ] && [ "$agy_launcher" != null ] \
+  || fail "agy PreToolUse launcher command is missing"
 
 run_codex_command() {
   local launcher=$1 payload=$2 expected=$3 path=$4 cwd=$5 output exit_code
@@ -371,6 +372,81 @@ run_claude_command "$force_push" 2 "permanently agent-prohibited" /bin "$repo_ro
 # Only when the working directory resolves no usable guard may the environment
 # root be used as a fallback.
 run_claude_command "$harmless_bash" 0 "" /bin / CLAUDE_PROJECT_DIR="$claude_decoy_root"
+
+# --- agy launcher: execute it, do not only match its text -------------------
+# Static wiring locates the launcher string. These probes prove the configured
+# command actually denies prohibited commands and fails closed when invoked from
+# both the repository root and .agents/.
+agy_probe_dir=$(mktemp -d)
+fixture_roots+=("$agy_probe_dir")
+
+run_agy_command() {
+  local launcher=$1 payload=$2 path=$3 cwd=$4
+
+  set +e
+  (cd "$cwd" && printf '%s' "$payload" | env PATH="$path" /bin/sh -c "$launcher") \
+    >"$agy_probe_dir/stdout" 2>"$agy_probe_dir/stderr"
+  agy_command_exit=$?
+  set -e
+  agy_command_stdout=$(cat "$agy_probe_dir/stdout")
+  agy_command_stderr=$(cat "$agy_probe_dir/stderr")
+}
+
+require_agy_allowed() {
+  local launcher=$1 payload=$2 path=$3 cwd=$4
+  run_agy_command "$launcher" "$payload" "$path" "$cwd"
+  [ "$agy_command_exit" -eq 0 ] \
+    || fail "agy launcher returned $agy_command_exit, expected 0 with empty stdout (PATH=$path, cwd=$cwd): stdout=$agy_command_stdout stderr=$agy_command_stderr"
+  [ ! -s "$agy_probe_dir/stdout" ] \
+    || fail "agy launcher produced unexpected stdout on harmless command (PATH=$path, cwd=$cwd): stdout=$agy_command_stdout stderr=$agy_command_stderr"
+}
+
+require_agy_denied() {
+  local launcher=$1 payload=$2 expected_reason=$3 path=$4 cwd=$5
+  run_agy_command "$launcher" "$payload" "$path" "$cwd"
+  [ "$agy_command_exit" -eq 0 ] \
+    || fail "agy launcher returned $agy_command_exit, expected 0 with deny JSON (PATH=$path, cwd=$cwd): stdout=$agy_command_stdout stderr=$agy_command_stderr"
+  jq -es --arg expected "$expected_reason" '
+    length == 1 and
+    (.[0] | type == "object" and .decision == "deny" and (.reason | type) == "string" and (.reason | contains($expected)))
+  ' "$agy_probe_dir/stdout" >/dev/null 2>&1 \
+    || fail "agy launcher did not emit valid deny JSON containing '$expected_reason' (PATH=$path, cwd=$cwd): stdout=$agy_command_stdout stderr=$agy_command_stderr"
+}
+
+agy_harmless_payload=$(jq -cn --arg cwd "$repo_root" \
+  '{toolCall:{name:"run_command",args:{CommandLine:"git status"}},cwd:$cwd}')
+agy_force_push_payload=$(jq -cn --arg cwd "$repo_root" \
+  '{toolCall:{name:"run_command",args:{CommandLine:"git push --force"}},cwd:$cwd}')
+
+for restricted_path in /bin /usr/bin; do
+  require_agy_allowed "$agy_launcher" "$agy_harmless_payload" "$restricted_path" "$repo_root"
+  require_agy_allowed "$agy_launcher" "$agy_harmless_payload" "$restricted_path" "$repo_root/.agents"
+  require_agy_denied "$agy_launcher" "$agy_force_push_payload" "permanently agent-prohibited" "$restricted_path" "$repo_root"
+  require_agy_denied "$agy_launcher" "$agy_force_push_payload" "permanently agent-prohibited" "$restricted_path" "$repo_root/.agents"
+done
+
+require_agy_denied "$agy_launcher" "$agy_harmless_payload" "unable to resolve the Git repository root." /bin /
+case "$agy_command_stdout$agy_command_stderr" in
+  *fatal:*) fail "agy unresolved Git root leaked Git diagnostics: stdout=$agy_command_stdout stderr=$agy_command_stderr" ;;
+esac
+
+missing_agy_git_launcher=$(printf '%s' "$agy_launcher" \
+  | sed "s@/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin@$toolless_dir@g")
+require_agy_denied "$missing_agy_git_launcher" "$agy_harmless_payload" "required executable unavailable: git" "$toolless_dir" "$repo_root"
+
+missing_agy_bash_launcher=$(printf '%s' "$agy_launcher" \
+  | sed "s@PATH=\"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\${PATH:+:\$PATH}\"@PATH=\"$bashless_dir\"@")
+require_agy_denied "$missing_agy_bash_launcher" "$agy_harmless_payload" "required executable unavailable: bash" "$bashless_dir" "$repo_root"
+
+broken_agy_adapter_launcher=$(printf '%s' "$agy_launcher" \
+  | sed 's@agy-pretool-adapter.sh@missing-adapter.sh@g')
+require_agy_denied "$broken_agy_adapter_launcher" "$agy_harmless_payload" "required adapter unavailable:" /bin "$repo_root"
+
+IFS= read -r agy_expected_launcher <<'EOF'
+PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"; export PATH; for required in git bash; do if ! command -v "$required" >/dev/null 2>&1; then cat >/dev/null 2>&1; printf '{"decision":"deny","reason":"required executable unavailable: %s"}\n' "$required"; exit 0; fi; done; repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || { cat >/dev/null 2>&1; printf '{"decision":"deny","reason":"unable to resolve the Git repository root."}\n'; exit 0; }; adapter_path="$repo_root/.agents/hooks/agy-pretool-adapter.sh"; if [ ! -f "$adapter_path" ] || [ ! -r "$adapter_path" ]; then cat >/dev/null 2>&1; printf '{"decision":"deny","reason":"required adapter unavailable: .agents/hooks/agy-pretool-adapter.sh"}\n'; exit 0; fi; exec bash "$adapter_path"
+EOF
+[ "$agy_launcher" = "$agy_expected_launcher" ] \
+  || fail "agy launcher command differs from Friday's launcher"
 
 set +e
 # This probe is specifically about jq, so the directory must carry the guard's

@@ -649,7 +649,7 @@ grep -q 'Codex PreToolUse guard is not wired' "$run/codex-launcher-failure.log"
 cp "$run/codex-hooks.before" "$run/fresh/.codex/hooks.json"
 cmp "$run/codex-hooks.before" "$run/fresh/.codex/hooks.json"
 cp "$run/fresh/.agents/hooks.json" "$run/agy-hooks.before"
-jq '."project-hooks" = {"PreToolUse":[{"matcher":"write_file","hooks":[{"type":"command","command":"true"}]}]}' \
+jq '."friday-guards".enabled = true | ."disabled-group" = {"enabled":false,"PreToolUse":[]} | ."project-hooks" = {"PreToolUse":[{"matcher":"write_file","hooks":[{"type":"command","command":"true"}]}]}' \
   "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
 mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
 (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh)
@@ -672,7 +672,9 @@ cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("adapter_path=\"\\$repo_root/.agents/hooks/agy-pretool-adapter.sh\""; "adapter_path=\"$repo_root/.agents/hooks/other-adapter.sh\"")' \
   "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
 mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
-! cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+if cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"; then
+  echo 'FAIL: agy hooks mutation did not apply' >&2; exit 1
+fi
 grep -Fq 'agy-pretool-adapter.sh' "$run/fresh/.agents/hooks.json"
 if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-launcher-deny-only-failure.log" 2>&1; then
   echo 'FAIL: agy launcher mentioning adapter only in deny message was accepted' >&2; exit 1
@@ -692,11 +694,109 @@ cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("; exec bash \"\\$adapter_path\"$"; "; exit 0")' \
   "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
 mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
-! cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+if cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"; then
+  echo 'FAIL: agy hooks mutation did not apply' >&2; exit 1
+fi
 if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-no-exec-failure.log" 2>&1; then
   echo 'FAIL: agy launcher without exec bash adapter_path was accepted' >&2; exit 1
 fi
-grep -q 'agy PreToolUse guard is not wired' "$run/agy-no-exec-failure.log"
+grep -q 'agy launcher did not emit valid deny JSON' "$run/agy-no-exec-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".enabled = false' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-disabled-group-failure.log" 2>&1; then
+  echo 'FAIL: disabled agy hook group was accepted' >&2; exit 1
+fi
+grep -q 'agy PreToolUse guard is not wired' "$run/agy-disabled-group-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".PreToolUse[0].hooks[0].timeout = 10' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-timeout-failure.log" 2>&1; then
+  echo 'FAIL: agy hook with wrong timeout was accepted' >&2; exit 1
+fi
+grep -q 'agy PreToolUse guard is not wired' "$run/agy-timeout-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '.comment = "x"' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-nonobject-entry-failure.log" 2>&1; then
+  echo 'FAIL: non-object agy hooks entry was accepted' >&2; exit 1
+fi
+grep -q 'agy hooks configuration has a non-object group or non-boolean enabled field' "$run/agy-nonobject-entry-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".enabled = "false"' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-string-enabled-failure.log" 2>&1; then
+  echo 'FAIL: non-boolean agy enabled field was accepted' >&2; exit 1
+fi
+grep -q 'agy hooks configuration has a non-object group or non-boolean enabled field' "$run/agy-string-enabled-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("export PATH; "; "export PATH; exit 0; ")' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"; then
+  echo 'FAIL: agy hooks mutation did not apply' >&2; exit 1
+fi
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-early-exit-failure.log" 2>&1; then
+  echo 'FAIL: agy launcher with early exit 0 was accepted' >&2; exit 1
+fi
+grep -q 'agy launcher did not emit valid deny JSON' "$run/agy-early-exit-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("export PATH; "; "export PATH; [ -n \"${SKIP_GUARD:-}\" ] && exit 0; ")' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"; then
+  echo 'FAIL: agy hooks mutation did not apply' >&2; exit 1
+fi
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-skip-guard-failure.log" 2>&1; then
+  echo 'FAIL: agy launcher with SKIP_GUARD opt-out was accepted' >&2; exit 1
+fi
+grep -q "agy launcher command differs from Friday's launcher" "$run/agy-skip-guard-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("; exit 0; fi; exec bash"; "; exit 1; fi; exec bash")' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"; then
+  echo 'FAIL: agy hooks mutation did not apply' >&2; exit 1
+fi
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-adapter-exit1-failure.log" 2>&1; then
+  echo 'FAIL: agy launcher exiting 1 on missing adapter was accepted' >&2; exit 1
+fi
+grep -q 'agy launcher returned 1, expected 0 with deny JSON' "$run/agy-adapter-exit1-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("for required in git bash;"; "for required in git;")' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"; then
+  echo 'FAIL: agy hooks mutation did not apply' >&2; exit 1
+fi
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-drop-bash-failure.log" 2>&1; then
+  echo 'FAIL: agy launcher dropping bash from required check was accepted' >&2; exit 1
+fi
+grep -Eq 'agy launcher returned [1-9][0-9]*, expected 0 with deny JSON' "$run/agy-drop-bash-failure.log"
+cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+jq '."friday-guards".PreToolUse[0].hooks[0].command |= sub("for required in git bash;"; "for required in bash;")' \
+  "$run/fresh/.agents/hooks.json" > "$run/fresh/.agents/hooks.json.mutated"
+mv "$run/fresh/.agents/hooks.json.mutated" "$run/fresh/.agents/hooks.json"
+if cmp -s "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"; then
+  echo 'FAIL: agy hooks mutation did not apply' >&2; exit 1
+fi
+if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-drop-git-failure.log" 2>&1; then
+  echo 'FAIL: agy launcher dropping git from required check was accepted' >&2; exit 1
+fi
+grep -q "agy launcher did not emit valid deny JSON containing 'required executable unavailable: git'" "$run/agy-drop-git-failure.log"
 cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 agy_adapter="$run/fresh/.agents/hooks/agy-pretool-adapter.sh"

@@ -1061,6 +1061,69 @@ git -C "$c" switch -q -c feature
 run "$c"
 check "seeds-only, not on main: refused, nothing opened" \
   bash -c "grep -qF \"on 'feature', not main\" '$case_dir/run.log' && [ ! -e '$GH_SHIM_LOG/1.args' ]"
+# --- round 2 of the review of #117 --------------------------------------------
+
+# 54. The lock cannot be written (here: staging it fails): everything this run
+#     wrote is undone, as for the other refusals, and a rerun is not turned away.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+bump "$(m1 1)" a; release v1.1.0
+real_git=$(command -v git); mkdir "$case_dir/gitshim"
+cat > "$case_dir/gitshim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" add -- .friday-lock.json "*) exit 1 ;; esac
+exec "$real_git" "\$@"
+EOF
+chmod +x "$case_dir/gitshim/git"
+PATH="$case_dir/gitshim:$shim:$PATH" bash "$kit/bin/friday-propagate" "$c" > "$case_dir/run.log" 2>&1; rc=$?
+check "lock write fails: refused, saying it is back on main" \
+  bash -c "[ $rc != 0 ] && grep -q 'could not write the lock' '$case_dir/run.log' && grep -q 'back on main' '$case_dir/run.log'"
+check "lock write fails: nothing opened, no sync branch, on main" nothing_opened "$c"
+check "lock write fails: the tree is clean and holds no seed" \
+  bash -c "[ -z \"\$(git -C '$c' status --porcelain)\" ] && [ ! -e '$c/.agents/auto-merge' ]"
+run "$c"
+check "lock write fails: a rerun is not refused, and opens the pull request" \
+  bash -c "! grep -q 'not main' '$case_dir/run.log' && [ -e '$GH_SHIM_LOG/1.args' ] && git -C '$c' cat-file -e 'chore/sync-managed-core-v1.1.0:.agents/auto-merge'"
+
+# 55. A parent directory that becomes a link after the branch is made: found by
+#     the look before the write, not only a file at the seed path itself.
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"; mkdir "$case_dir/outside"
+bump "$(m1 1)" a; release v1.1.0
+cat > "$c/.git/hooks/post-checkout" <<EOF
+#!/bin/sh
+case "\$(git symbolic-ref --short -q HEAD)" in chore/sync-managed-core-*)
+  [ -e "$case_dir/made" ] || { touch "$case_dir/made"; ln -s "$case_dir/outside" .github; } ;;
+esac
+EOF
+chmod +x "$c/.git/hooks/post-checkout"
+run "$c"
+check "parent made a link late: refused as changed after the check" refused_saying 'changed in the consumer after it was checked'
+check "parent made a link late: nothing was written through it" bash -c "[ -z \"\$(ls -A '$case_dir/outside')\" ]"
+check "parent made a link late: nothing opened, no branch left" nothing_opened "$c"
+
+# 56. Local main tracks a seed path that the pull removes: it is not in the way.
+new_case; new_consumer c1; c="$case_dir/c1"
+mkdir -p "$c/.agents"; echo mine > "$c/.agents/auto-merge"; push_main "$c" "chore: a file at a seed path"; legacy "$c"
+git clone -q "$c.git" "$case_dir/elsewhere"
+git -C "$case_dir/elsewhere" rm -q .agents/auto-merge
+gq -C "$case_dir/elsewhere" commit -qm "chore: remove it" && gq -C "$case_dir/elsewhere" push -q origin main
+run "$c"
+check "tracked at a seed path the pull removes: offered, not refused" \
+  bash -c "! grep -q REFUSED '$case_dir/run.log' && git -C '$c' show 'chore/friday-seeds-v1.0.0:.agents/auto-merge' | cmp -s - '$kit/payload/.agents/auto-merge'"
+
+# 57. A fetch that succeeds but leaves origin/main unresolved says why.
+new_case; new_consumer c1; c="$case_dir/c1"
+bump "$(m1 1)" a; release v1.1.0
+real_git=$(command -v git); mkdir "$case_dir/gitshim"
+cat > "$case_dir/gitshim/git" <<EOF
+#!/bin/sh
+case "\$*" in *"refs/remotes/origin/main^{commit}"*) exit 1 ;; esac
+exec "$real_git" "\$@"
+EOF
+chmod +x "$case_dir/gitshim/git"
+PATH="$case_dir/gitshim:$shim:$PATH" bash "$kit/bin/friday-propagate" "$c" > "$case_dir/run.log" 2>&1
+check "origin/main unresolved: refused with a reason, not an empty tail" \
+  bash -c "grep -q 'to decide which seeds to offer: origin/main does not resolve' '$case_dir/run.log'"
+
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

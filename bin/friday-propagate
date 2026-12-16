@@ -487,6 +487,7 @@ for target in "$@"; do
   if ! ferr=$(git -C "$target" fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main 2>&1) \
      || ! om=$(git -C "$target" rev-parse --verify -q "refs/remotes/origin/main^{commit}"); then
     ferr=$(printf '%s\n' "$ferr" | sed -n '/./{p;q;}')
+    : "${ferr:=origin/main does not resolve after the fetch}"
     if $seeds_only; then
       note "in sync — nothing to carry"
       note "seeds not checked: cannot fetch origin main: $ferr"
@@ -767,7 +768,24 @@ No changelog entry of a release in this range has a Seed changes section. Ask th
               --args ${seeds+"${seeds[@]}"} < "$target/$CONSUMER_LOCK" > "$target/$CONSUMER_LOCK.friday-sync.$$" \
          && mv -f "$target/$CONSUMER_LOCK.friday-sync.$$" "$target/$CONSUMER_LOCK" \
          && git -C "$target" add -- "$CONSUMER_LOCK"; }; then
-    note "REFUSED — could not write the lock; the copied files are staged on '$branch', nothing was committed or pushed"
+    # Same as the refusal above, for everything this run wrote: the seeds are
+    # new files and go; the files a sync moved and the lock were clean on main
+    # and are put back from it. Left staged, the branch would refuse the next
+    # run as "not main".
+    git -C "$target" reset -q
+    for rel in ${offers+"${offers[@]}"}; do
+      rm -f -- "${target:?}/${rel:?}"
+    done
+    rm -f -- "${target:?}/${CONSUMER_LOCK:?}.friday-sync.$$"
+    for rel in ${moved+"${moved[@]}"} "$CONSUMER_LOCK"; do
+      if git -C "$target" cat-file -e "HEAD:$rel" 2>/dev/null; then
+        git -C "$target" checkout -q -- "$rel"
+      else
+        rm -f -- "${target:?}/${rel:?}"
+      fi
+    done
+    abandon_branch "$target" "$branch"
+    note "REFUSED — could not write the lock; nothing was committed or pushed, and the consumer is back on main"
     refused=$((refused + 1)); continue
   fi
 

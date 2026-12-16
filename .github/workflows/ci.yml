@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only while Linux support is paused (#124).
+        # macOS only while Linux support is paused (#124). The one-entry matrix
+        # keeps the required check's name, tests (macos-latest).
         os: [macos-latest]
     runs-on: ${{ matrix.os }}
     steps:

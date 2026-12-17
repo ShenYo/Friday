@@ -161,6 +161,7 @@ SEED .agents/protected-paths.conf (missing; not created)
 SEED .gitignore (yours; not touched)
 SEED .claude/settings.json (yours; not touched)
 SEED .codex/hooks.json (identical to Friday's; not touched)
+SEED .agents/hooks.json (missing; not created)
 ```
 
 A `SEED` line can also read `(missing; not created)`, `(missing; setup.sh creates it from
@@ -172,7 +173,7 @@ It works with the default release, with `--release vX.Y.Z`, and with
 with a `CONFLICT` on every seed that differs: that is the right reading for a
 blank repository and the wrong tool for an existing one.
 The self-check still runs last, and fails until the seeds that carry the guard wiring
-(`.claude/settings.json`, `.codex/hooks.json`) are the project's own and wired.
+(`.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`) are the project's own and wired.
 
 ### Reading the preview
 
@@ -189,12 +190,13 @@ nothing is written. Look only at the path on each `SEED` or `CONFLICT` line.
 | `SEED .gitignore` | yours | **expected** — append Friday's entries |
 | `SEED .claude/settings.json` | your runtime wiring | **expected** — add Friday's handler to your `hooks` array, do not replace the file; if it is missing the install's self-check fails until you do |
 | `SEED .codex/hooks.json` | your Codex wiring | **expected** — same |
+| `SEED .agents/hooks.json` | your `agy` wiring | **expected** — add Friday's `friday-guards` group, do not replace the file; if it is missing the install's self-check fails until you do |
 | `CONFLICT core.hooksPath` | another hook manager, such as husky, is already wired | **decide first** — wiring Friday's hooks replaces it, so fold its checks into a reviewed change, then unset it |
 | `CONFLICT .git/hooks` | hooks that `core.hooksPath` would stop running | **decide first** — move what they do into the reviewed hooks, or drop them deliberately |
 | `CONFLICT .claude/skills/<name>` | a Skill link `setup.sh` would make is blocked, or two Skills share a name | **decide first** — rename or remove the one in the way |
 | **`CONFLICT` on anything else** | **the managed core** | **a real conflict** — see below |
 
-Those seven are the only files Friday seeds and then leaves to you. Everything
+The `SEED` lines are the files Friday seeds and then leaves to you (the full list is the `!` entries in `bin/managed-core.txt`). Everything
 else it ships is the managed core, which must end up byte-identical. A managed
 file that is already identical is not a conflict; it reads `IDENTICAL`.
 

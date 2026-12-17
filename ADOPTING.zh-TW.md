@@ -126,6 +126,7 @@ SEED .agents/protected-paths.conf (missing; not created)
 SEED .gitignore (yours; not touched)
 SEED .claude/settings.json (yours; not touched)
 SEED .codex/hooks.json (identical to Friday's; not touched)
+SEED .agents/hooks.json (missing; not created)
 ```
 
 `SEED` 那一行也可能是 `(missing; not created)`；release 有附 `setup.sh` 時，兩個 root pointer
@@ -133,7 +134,7 @@ SEED .codex/hooks.json (identical to Friday's; not touched)
 
 它可與預設的 release、`--release vX.Y.Z`、`--working-tree` 搭配。不加 `--managed-only` 時，同一個專案會被
 拒絕，每個內容不同的 seed 都是一行 `CONFLICT`：這對空 repository 是正確的解讀，對既有專案則是用錯工具。
-self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/settings.json`、`.codex/hooks.json`）
+self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/settings.json`、`.codex/hooks.json`、`.agents/hooks.json`）
 成為專案自己的、並接好線之前，它會失敗。
 
 ### 判讀預覽
@@ -150,12 +151,13 @@ self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/setti
 | `SEED .gitignore` | 你的 | **預期** —— 把 Friday 的條目附加上去 |
 | `SEED .claude/settings.json` | 你的 runtime 接線 | **預期** —— 把 Friday 的 handler 加進你的 `hooks` 陣列，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
 | `SEED .codex/hooks.json` | 你的 Codex 接線 | **預期** —— 同上 |
+| `SEED .agents/hooks.json` | 你的 `agy` 接線 | **預期** —— 把 Friday 的 `friday-guards` 群組加進去，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
 | `CONFLICT core.hooksPath` | 已經接上另一套 hook 管理工具（例如 husky） | **先決定** —— 接上 Friday 的 hook 會取代它，所以先把它的檢查併進一個經過審查的變更，再取消這項設定 |
 | `CONFLICT .git/hooks` | `core.hooksPath` 生效後就不會再執行的 hook | **先決定** —— 把它們做的事移進經過審查的 hook，或刻意捨棄 |
 | `CONFLICT .claude/skills/<name>` | `setup.sh` 要建立的 Skill 連結被擋住，或兩個 Skill 同名 | **先決定** —— 改名或移除擋路的那一個 |
 | **其他任何檔案的 `CONFLICT`** | **managed core** | **真衝突** —— 見下 |
 
-這七個是 Friday 只負責 seed、之後就交給你的全部檔案。它發出的其他東西都是
+`SEED` 列是 Friday 只負責 seed、之後就交給你的檔案（完整清單見 `bin/managed-core.txt` 中以 `!` 開頭的條目）。它發出的其他東西都是
 managed core，最終必須 byte-identical。已經完全相同的 managed 檔案不是衝突，會顯示為 `IDENTICAL`。
 
 ### 真衝突

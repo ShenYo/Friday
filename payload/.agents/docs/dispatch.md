@@ -3,16 +3,19 @@
 > **中文摘要**：派工給 subagent 時的共用規則（不含模型名稱）：四個 tier 的用途、
 > 任務與角色如何對應到 tier、review 與驗證固定走 `strong` 且限流不降級、
 > `escalation` 須先徵得使用者同意、每個寫入 subagent 獨立一個 worktree 與互斥路徑、
-> brief 標頭與回報契約。模型名稱只寫在專案自有的 `.agents/model-routing.md`。
+> brief 標頭與回報契約。模型名稱只寫在 `.agents/model-routing.md`（managed core），專案的覆寫列寫在選用的 `.agents/model-routing.local.md`。
 
 Use these rules before the **Commander** (the main session) hands work to a
-subagent. Tasks map to a **tier**, never to a model name. The consumer-owned
+subagent. Tasks map to a **tier**, never to a model name. The managed
 [`../model-routing.md`](../model-routing.md) is the only place tiers map to
-vendor models and efforts. If `.agents/model-routing.md` is missing, copy
-`payload/.agents/model-routing.md` from the Friday release tag recorded in
-`.friday-lock.json` in a reviewed commit. Until the seed is restored, the
-Commander asks the user which model and effort to use for each tier it needs;
-review and verification are never dispatched on a guessed tier.
+vendor models and efforts, and it is Friday's: do not edit it in a project.
+A project that needs a different model or effort writes only the rows it
+changes in `.agents/model-routing.local.md`. That file is optional, belongs
+to the project, and is not shipped. Read the base table first, then the
+overlay: a row in the overlay replaces the base row of the same tier and CLI.
+If the table cannot be read, the Commander asks the user which model and
+effort to use for each tier it needs; review and verification are never
+dispatched on a guessed tier.
 
 ## Tiers
 
@@ -106,7 +109,7 @@ Open every dispatch brief with:
 
 ```markdown
 - Tier: <fast|default|strong|escalation>
-- Assignee: <cli> / <model from .agents/model-routing.md>
+- Assignee: <cli> / <model from .agents/model-routing.md and its overlay>
 - Worktree: <path; none for a reader; or isolation when the runtime's own subagent tool creates the worktree>
 - Editable paths: <exact paths, or none>; read-only: <paths>
 ```
@@ -160,8 +163,8 @@ A writer runs in its own worktree with edits allowed; a reviewer or verifier
 that runs tests or writes mutants runs the same way in its own worktree or
 throwaway copy, integrating nothing. A pure reader runs read-only with no
 worktree. Look up `<model>`, `<effort>`, and `<display name>` in
-[`../model-routing.md`](../model-routing.md) (or ask the user if that seed is
-missing; never guess a tier for review or verification). Build `<copy>` from
+[`../model-routing.md`](../model-routing.md) and its overlay (or ask the user
+if the table cannot be read; never guess a tier for review or verification). Build `<copy>` from
 the head commit being verified (for example,
 `git archive <head> | tar -x -C <copy>`), never from the base commit with the
 diff supplied only in the brief.
@@ -204,7 +207,8 @@ agent to `export TMPDIR=<copy>/.tmp` itself before running tests.
 
 ## Keeping models current
 
-[`../model-routing.md`](../model-routing.md) is consumer-owned and never
-updated by managed-core propagation. When a vendor ships or retires a model,
-update that seed in a reviewed commit and record the check date and CLI
-versions.
+[`../model-routing.md`](../model-routing.md) is managed core: a Friday release
+updates it, and propagation carries the change to every consumer. When a
+vendor ships or retires a model, the table changes in Friday, with the check
+date and CLI versions. A project that cannot wait, or that runs a different
+model, records its own rows in `.agents/model-routing.local.md`.

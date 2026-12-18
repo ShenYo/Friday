@@ -54,5 +54,6 @@ compatible rule.
    where this repository does not ship it.
 8. **Dispatch.** Before handing work to a subagent, read
    [`dispatch.md`](dispatch.md) for tiers, worktree isolation, the brief
-   header, and the report contract. Models are named only in the consumer-owned
-   [`../model-routing.md`](../model-routing.md).
+   header, and the report contract. Models are named only in the managed
+   [`../model-routing.md`](../model-routing.md), plus the project's optional
+   `.agents/model-routing.local.md` overrides.

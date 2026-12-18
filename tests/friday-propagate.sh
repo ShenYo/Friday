@@ -785,20 +785,20 @@ check "declined: the lock still lists it as offered" \
 #     or a link. The seeds that are missing are still offered.
 new_case; new_consumer c1; c="$case_dir/c1"
 cp "$kit/payload/AGENTS.md" "$c/AGENTS.md"
-mkdir -p "$c/.agents"; printf 'my own rules\n' > "$c/.agents/model-routing.md"
+mkdir -p "$c/.agents"; printf 'my own rules\n' > "$c/.agents/protected-paths.conf"
 ln -s AGENTS.md "$c/CLAUDE.md"
 gq -C "$c" add -A && gq -C "$c" commit -qm "chore: own seeds" && legacy "$c"
 bump "$(m1 1)" a; release v1.1.0
 run "$c"
 br=chore/sync-managed-core-v1.1.0; body="$GH_SHIM_LOG/1.args"
 check "existing: an identical, an edited and a linked seed are not in the diff" \
-  bash -c "! git -C '$c' diff --name-only main '$br' | grep -qxE 'AGENTS.md|CLAUDE.md|.agents/model-routing.md'"
+  bash -c "! git -C '$c' diff --name-only main '$br' | grep -qxE 'AGENTS.md|CLAUDE.md|.agents/protected-paths.conf'"
 check "existing: the edited seed and the link keep their content" \
-  bash -c "[ \"\$(git -C '$c' show '$br:.agents/model-routing.md')\" = 'my own rules' ] && [ \"\$(git -C '$c' ls-tree '$br' CLAUDE.md | cut -d' ' -f1)\" = 120000 ]"
+  bash -c "[ \"\$(git -C '$c' show '$br:.agents/protected-paths.conf')\" = 'my own rules' ] && [ \"\$(git -C '$c' ls-tree '$br' CLAUDE.md | cut -d' ' -f1)\" = 120000 ]"
 check "existing: a seed that is missing is offered beside them" \
   bash -c "git -C '$c' show '$br:.agents/auto-merge' | cmp -s - '$kit/payload/.agents/auto-merge'"
 check "existing: the body lists the missing seed and not the ones that exist" \
-  bash -c "! grep -qxF '### \`AGENTS.md\`' '$body' && ! grep -qxF '### \`.agents/model-routing.md\`' '$body' && grep -qxF '### \`.agents/auto-merge\`' '$body'"
+  bash -c "! grep -qxF '### \`AGENTS.md\`' '$body' && ! grep -qxF '### \`.agents/protected-paths.conf\`' '$body' && grep -qxF '### \`.agents/auto-merge\`' '$body'"
 
 # 39. A seed the lock lists is not offered, though it is missing; one it does not
 #     list is. The lock is the whole record.
@@ -848,8 +848,8 @@ cat > "$kit/docs/changelog/v1.md" <<'MD'
 - **Action:** act-for `.agents/auto-merge` only.
   A second line of the action.
 - **Check:** chk-for `.agents/auto-merge`.
-- **Capability:** cap-for `.agents/model-routing.md` only.
-- **Action:** act-for `.agents/model-routing.md` only.
+- **Capability:** cap-for `.agents/protected-paths.conf` only.
+- **Action:** act-for `.agents/protected-paths.conf` only.
 - **Capability:** cap-for `.agents/AGENTS.md` only.
 - **Action:** act-for `.agents/AGENTS.md` only.
 - **Capability:** cap-for `AGENTS.md` only.
@@ -860,7 +860,7 @@ run "$c"
 body="$GH_SHIM_LOG/1.args"
 seed_block() { awk -v h="### \`$2\`" '$0 == h { f = 1; next } /^### / { f = 0 } f' "$1"; }
 check "text: a seed gets the Capability and Action that name it, with a continuation line" \
-  bash -c "$(declare -f seed_block); b=\$(seed_block '$body' .agents/auto-merge); printf '%s\n' \"\$b\" | grep -qxF -- '- **Capability:** cap-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qxF -- '- **Action:** act-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qF 'A second line of the action.' && ! printf '%s\n' \"\$b\" | grep -q 'model-routing\|chk-for'"
+  bash -c "$(declare -f seed_block); b=\$(seed_block '$body' .agents/auto-merge); printf '%s\n' \"\$b\" | grep -qxF -- '- **Capability:** cap-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qxF -- '- **Action:** act-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qF 'A second line of the action.' && ! printf '%s\n' \"\$b\" | grep -q 'protected-paths\|chk-for'"
 check "text: a path is matched whole: AGENTS.md does not take .agents/AGENTS.md's items" \
   bash -c "$(declare -f seed_block); b=\$(seed_block '$body' AGENTS.md); printf '%s\n' \"\$b\" | grep -qF 'act-for \`AGENTS.md\` only.' && ! printf '%s\n' \"\$b\" | grep -qF '.agents/'"
 check "text: a seed whose release names it nowhere gets the whole section's items" \
@@ -926,20 +926,20 @@ check "old lock tool: the declined seed is not offered on the next run" \
 
 # 45. A seed is written only as a new file in real directories.
 new_case; new_consumer c1; c="$case_dir/c1"
-printf 'not a directory\n' > "$c/.github"; push_main "$c" "chore: a file named .github"; legacy "$c"
+printf 'not a directory\n' > "$c/.codex"; push_main "$c" "chore: a file named .codex"; legacy "$c"
 bump "$(m1 1)" a; release v1.1.0
 run --dry-run "$c"
 check "parent is a file: --dry-run reports the refusal, not a pull request" \
   bash -c "grep -q 'REFUSED' '$case_dir/run.log' && ! grep -q 'would open' '$case_dir/run.log'"
 run "$c"; rc=$?
-check "parent is a file: refused, naming the path" refused_saying "'.github' is tracked and is not a directory"
+check "parent is a file: refused, naming the path" refused_saying "'.codex' is tracked and is not a directory"
 check "parent is a file: nothing opened, no branch, back on main, tree clean" \
   bash -c "$(declare -f nothing_opened); GH_SHIM_LOG='$GH_SHIM_LOG'; [ $rc != 0 ] && nothing_opened '$c' && [ -z \"\$(git -C '$c' status --porcelain)\" ]"
 new_case; new_consumer c1; c="$case_dir/c1"; mkdir "$case_dir/outside"
-ln -s ../outside "$c/.github"; push_main "$c" "chore: .github points outside"; legacy "$c"
+ln -s ../outside "$c/.codex"; push_main "$c" "chore: .codex points outside"; legacy "$c"
 bump "$(m1 1)" a; release v1.1.0
 run "$c"
-check "parent is a tracked link out of the repository: refused" refused_saying "'.github' is tracked and is not a directory"
+check "parent is a tracked link out of the repository: refused" refused_saying "'.codex' is tracked and is not a directory"
 check "parent is a tracked link: nothing was written outside" bash -c "[ -z \"\$(ls -A '$case_dir/outside')\" ]"
 check "parent is a tracked link: nothing opened, no branch left" nothing_opened "$c"
 new_case; new_consumer c1; c="$case_dir/c1"; mkdir "$case_dir/outside"
@@ -1091,7 +1091,7 @@ bump "$(m1 1)" a; release v1.1.0
 cat > "$c/.git/hooks/post-checkout" <<EOF
 #!/bin/sh
 case "\$(git symbolic-ref --short -q HEAD)" in chore/sync-managed-core-*)
-  [ -e "$case_dir/made" ] || { touch "$case_dir/made"; ln -s "$case_dir/outside" .github; } ;;
+  [ -e "$case_dir/made" ] || { touch "$case_dir/made"; ln -s "$case_dir/outside" .codex; } ;;
 esac
 EOF
 chmod +x "$c/.git/hooks/post-checkout"

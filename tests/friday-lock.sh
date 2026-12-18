@@ -403,6 +403,49 @@ jq '.seeds_offered = [".agents/auto-merge"]' "$consumer/.friday-lock.earlier" > 
 FRIDAY_LOCK_NO_SEEDS=1 bash "$kit/bin/friday-lock" write "$consumer" >/dev/null
 equals "$(jq -c .seeds_offered "$consumer/.friday-lock.json")" '[".agents/auto-merge"]' "no-seeds write: an earlier offer stays recorded"
 
+# #76: files that moved into the managed core. Each is compared byte for byte,
+# so an edited copy is drift. These cases read the real managed-core.txt, so
+# they fail against a list that still classifies one of these as a seed or
+# does not list it.
+for moved in .agents/model-routing.md .agents/skills/git/github-pr-verify/agents/openai.yaml .github/workflows/secret-scan.yml; do
+  setup
+  total=$((total + 1))
+  if jq -e --arg f "$moved" '.managed_core | has($f)' "$consumer/.friday-lock.json" >/dev/null; then
+    echo "ok   the lock of a fresh install records $moved"
+  else echo "FAIL the lock of a fresh install does not record $moved"; fails=$((fails + 1)); fi
+  printf '\n# local edit\n' >> "$consumer/$moved"
+  expect drifted "an edited $moved"
+  says "$moved"
+done
+
+# #76: .gitleaks.toml is a seed: the consumer's own copy is never compared, and
+# the lock offers it.
+setup
+total=$((total + 1))
+if grep -qxF '!.gitleaks.toml' "$kit/bin/managed-core.txt" && [ -f "$kit/payload/.gitleaks.toml" ]; then
+  echo "ok   .gitleaks.toml is a seed with a payload file"
+else echo "FAIL .gitleaks.toml is not a seed with a payload file"; fails=$((fails + 1)); fi
+printf 'title = "mine"\n' > "$consumer/.gitleaks.toml"
+expect "in sync" "a consumer's own .gitleaks.toml"
+
+# #76: the optional overlay .agents/model-routing.local.md is a consumer file
+# outside the payload. friday-lock reads only the payload and the lock, so it
+# is neither classified nor compared, and its presence changes no status.
+setup
+printf '| `fast` | `haiku`, effort `low` | - | - |\n' > "$consumer/.agents/model-routing.local.md"
+expect "in sync" "a consumer's optional .agents/model-routing.local.md"
+grep -qxF '.agents/model-routing.local.md' "$kit/bin/managed-core.txt" && { total=$((total + 1)); echo "FAIL the overlay must not be listed in managed-core.txt"; fails=$((fails + 1)); }
+
+# #76: a payload file that managed-core.txt does not classify is refused.
+setup
+printf 'new\n' > "$kit/payload/.agents/unlisted.md"
+commit_kit "payload: a file nobody classified"
+total=$((total + 1))
+out=$(bash "$kit/bin/friday-lock" check "$consumer" 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qF 'payload file is classified neither managed nor consumer-owned: .agents/unlisted.md'; then
+  echo "ok   a payload file that managed-core.txt does not list is refused"
+else echo "FAIL an unlisted payload file was not refused (rc=$rc): $out"; fails=$((fails + 1)); fi
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

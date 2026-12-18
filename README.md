@@ -67,7 +67,7 @@ describes the present.
 
 > **中文摘要**：managed core 現為二十檔，最新 release 是 v1.8.0（2026-12-18），self-check 現在會驗證 agy hook 接線，
 > `friday-propagate` 會把缺少的 seed 提供一次，CI 與 `friday-behind.yml` seed 改只在 macOS 執行。pet_care 與 Finance 兩個 consumer 記錄的是 v1.7.0；
-> v1.8.0 改了 managed-core 檔案，各 consumer 會收到 sync PR（未取得的 seed 會一併提供一次），既有的 `friday-behind.yml` 要照 release note 手動改為 `macos-latest`。已知限制：只有一位維護者、
+> v1.8.0 改了 managed-core 檔案，各 consumer 會收到 sync PR，並一併收到四個缺少的 seed（其中 `.agents/hooks.json` 必須保留）；兩個 consumer 已把 `friday-behind.yml` 與 self-check job 改到 macOS。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
 > external-runtime 收尾，以及 managed-core 更新 bot。
 
@@ -88,9 +88,11 @@ In place:
   protected-paths scan linear on a long clause. `v1.7.0` added the `agy` `run_command` guard adapter, dispatch tiers
   with a model-table seed, `setup.sh` in a linked worktree, and summary and risk guidance in `create-pr`. `v1.8.0` made the consumer self-check verify `agy` hook wiring, made `friday-propagate` offer each missing seed once, moved CI tests and the `friday-behind.yml` seed to macOS only, and added an architecture overview of how changes and seeds reach consumers.
 - Both consumers, `pet_care` and Finance, record `v1.7.0`. `v1.8.0` changed managed-core
-  files, so `friday-propagate` opens a sync PR in each (and offers any missing seed once,
-  including `.agents/hooks.json`); existing `.github/workflows/friday-behind.yml` copies
-  switch `runs-on` to `macos-latest` by hand (see the [v1.8.0 note](./docs/changelog/v1.md#v180-2026-12-18)).
+  files, so `friday-propagate` opens a sync PR in each. It also offers the four seeds both consumers
+  lack (`.agents/hooks.json`, `.agents/model-routing.md`, `.agents/auto-merge`,
+  `.github/rulesets/main.json`); `.agents/hooks.json` must be kept, as the self-check needs it. Both
+  consumers have already moved `friday-behind.yml` and their self-check job to `macos-latest`
+  (see the [v1.8.0 note](./docs/changelog/v1.md#v180-2026-12-18)).
 - CI is required on `main`: the test suites on macOS, shellcheck, and gitleaks
   ([`ci.yml`](./.github/workflows/ci.yml)).
 

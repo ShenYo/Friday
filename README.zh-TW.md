@@ -49,7 +49,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 
 > **摘要**：managed core 現為二十檔，最新 release 是 v1.8.0（2026-12-18），self-check 現在會驗證 agy hook 接線，
 > `friday-propagate` 會把缺少的 seed 提供一次，CI 與 `friday-behind.yml` seed 改只在 macOS 執行。pet_care 與 Finance 兩個 consumer 記錄的是 v1.7.0；
-> v1.8.0 改了 managed-core 檔案，各 consumer 會收到 sync PR（未取得的 seed 會一併提供一次），既有的 `friday-behind.yml` 要照 release note 手動改為 `macos-latest`。已知限制：只有一位維護者、
+> v1.8.0 改了 managed-core 檔案，各 consumer 會收到 sync PR，並一併收到四個缺少的 seed（其中 `.agents/hooks.json` 必須保留）；兩個 consumer 已把 `friday-behind.yml` 與 self-check job 改到 macOS。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
 > external-runtime 收尾，以及 managed-core 更新 bot。
 
@@ -67,8 +67,10 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
   `v1.6.0` 讓 agent 的 auto-merge 受新的 `.agents/bin/check-auto-merge` 把關，新增 `.agents/auto-merge` 退出用的 seed，
   並讓 protected-paths 掃描對很長的 clause 維持線性。`v1.7.0` 新增 `agy` `run_command` guard adapter、含 model 表 seed 的 dispatch tier，
   讓 `setup.sh` 可在 linked worktree 執行，以及 `create-pr` 的摘要與風險指引。`v1.8.0` 讓 consumer self-check 驗證 `agy` hook 接線、讓 `friday-propagate` 將每個缺少的 seed 提供一次、把 CI 測試與 `friday-behind.yml` seed 改為只在 macOS 執行，並在 architecture 文件補充變更與 seed 如何抵達 consumer 的概覽。
-- 兩個 consumer，`pet_care` 與 Finance，都記錄 `v1.7.0`。`v1.8.0` 改了 managed-core 檔案，`friday-propagate` 會在各自開 sync PR（並將缺少的 seed 提供一次，包含 `.agents/hooks.json`）；
-  既有的 `.github/workflows/friday-behind.yml` 要手動把 `runs-on` 改成 `macos-latest`（見 [v1.8.0 的 release note](./docs/changelog/v1.md#v180-2026-12-18)）。
+- 兩個 consumer，`pet_care` 與 Finance，都記錄 `v1.7.0`。`v1.8.0` 改了 managed-core 檔案，`friday-propagate` 會在各自開 sync PR，
+  並提供兩者都缺少的四個 seed（`.agents/hooks.json`、`.agents/model-routing.md`、`.agents/auto-merge`、
+  `.github/rulesets/main.json`）；`.agents/hooks.json` 必須保留，因為 self-check 需要它。兩個 consumer 都已把
+  `friday-behind.yml` 與 self-check job 改到 `macos-latest`（見 [v1.8.0 的 release note](./docs/changelog/v1.md#v180-2026-12-18)）。
 - `main` 上要求 CI：macOS 上的測試、shellcheck 與 gitleaks
   （[`ci.yml`](./.github/workflows/ci.yml)）。
 

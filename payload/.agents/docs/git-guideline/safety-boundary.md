@@ -4,7 +4,8 @@
 > 授權；真正的門檻是三件事：破壞性／不可回復的操作永久禁止、需要人工審核的
 > 操作（PR merge、直接推 default branch）一律交回使用者（auto-merge 只在
 > `check-auto-merge` 通過且 fresh agent review 無未解 finding 時由 agent 開啟）、以及每個
-> commit/push/PR 都必須有清楚且**不混雜**的 context。commit/push 前必須檢查
+> commit/push/PR 都必須有清楚且**不混雜**的 context。agent 開啟的 PR 先開成 draft，
+> 待 review 與檢查完成或需要 owner 決定時才轉為 ready。commit/push 前必須檢查
 > 有無敏感資訊。
 
 This boundary applies to every agent and tool in this repository. It prevents
@@ -20,7 +21,8 @@ Ordinary version control is part of doing the work, not a separate permission.
   work is complete, without asking first.
 - **Pushing a non-default branch is at the agent's discretion.** Push when the
   branch is in a state someone else could usefully read.
-- Opening a pull request is at the agent's discretion.
+- Opening a pull request is at the agent's discretion — open it as a draft under
+  [Draft-first pull requests](#draft-first-pull-requests).
 - The gate is no longer "did the user ask in this turn". The gate is the three
   sections below: traceability, human-review checkpoints, and the permanent
   prohibitions. An operation that clears all three needs no further permission.
@@ -155,6 +157,44 @@ that did not author or direct the change under review may approve. Note the
 limit: this row is enforced by instruction, not by the runtime guard, because
 the guard sees a command and cannot tell an author from an independent
 reviewer. See the verification limits below.
+
+## Draft-first pull requests
+
+A non-draft pull request tells the owner that review is done and CI passed, or
+that their decision is needed.
+
+1. **Open as a draft.** An agent opens every pull request as a draft
+   (`gh pr create --draft`). Where the repository's plan does not support draft
+   pull requests (such as a private repository on GitHub Free, where draft pull
+   requests are limited to public repositories), open a normal pull request,
+   state at the top of its body that review is still running and it is not ready
+   for the owner yet, and update or remove that notice when ready.
+2. **Review while it is a draft.** Fresh-agent review, replies, fixes, and
+   automated review threads run while the pull request stays a draft.
+3. **Before marking ready, lock the head.** Wait for every check on the current
+   head to finish and record the head SHA (`head`). If the head moved, do not
+   mark ready. If `gh pr ready` fails, read `isDraft` back before deciding what
+   happened.
+4. **End states** (once every check on the current head has finished):
+   - **Consensus and every check passed:** mark ready
+     (`gh pr ready <n> -R <owner>/<repo>`), wait for any new checks or review
+     bots triggered by marking ready (workflows on `ready_for_review`, bots
+     that skip drafts) to finish, post the closing comment with the verified
+     head SHA (naming any skipped required check under "Not verified" — a
+     skipped required check is not a pass), re-list unresolved review threads
+     and re-confirm `head` immediately before arming, arm auto-merge only where
+     [Arming auto-merge](#arming-auto-merge) allows it, and tell the owner.
+   - **Owner must decide something:** post the closing comment naming what
+     needs a decision and the verified head SHA (plus any skipped required
+     check under "Not verified"), mark ready with the same head-SHA and
+     `isDraft` read-back checks, do not arm auto-merge, and tell the owner.
+   - **A check failed:** keep the pull request a draft (or return it to draft
+     with `gh pr ready <n> --undo -R <owner>/<repo>` if a post-ready check
+     failed) and tell the owner, who decides (fix, re-run, or record a
+     known-flaky check in the repository's docs).
+5. **Disarm when interrupting.** If the review loop stops, or the pull request
+   needs the owner, while auto-merge is armed, disarm it
+   (`gh pr merge <n> --disable-auto -R <owner>/<repo>`).
 
 ## Permanent agent-prohibited operations
 

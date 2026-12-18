@@ -17,9 +17,9 @@ and a file it does not name fails the tools. There are three kinds of file:
 
 | Kind | Which files | Rule |
 | --- | --- | --- |
-| **Managed core** | twenty files: the policy documents under `.agents/docs`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
-| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/model-routing.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never overwritten. A seed a consumer lacks is offered once by `friday-propagate` (see below). |
-| **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh` | Friday never touches them and never lists them. |
+| **Managed core** | twenty-three files: the policy documents under `.agents/docs`, the tier-to-model table `.agents/model-routing.md`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills with the `agents/openai.yaml` of `github-pr-verify`, and the `secret-scan.yml` workflow | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
+| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.gitleaks.toml`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never overwritten. A seed a consumer lacks is offered once by `friday-propagate` (see below). |
+| **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh`, the optional `.agents/model-routing.local.md` | Friday never touches them and never lists them. |
 
 The runtime hook links and the `.claude/skills/<name>` links are made in each
 clone by `setup.sh`; they are not payload files.
@@ -136,11 +136,15 @@ must each project be able to change this file?
   `.agents/AGENTS.md` routes to the core documents under `.agents/docs/`, so
   most rule changes reach consumers without a hand edit.
 
-The tier-to-model table, `.agents/model-routing.md`, is a seed for two
-reasons: a vendor's model change then needs no release and no sync pull
-request in every consumer, and each project can tune its own tiers. Making it
-managed core is tracked, deferred, in
-[#118](https://github.com/ShenYo/Friday/issues/118).
+The tier-to-model table, `.agents/model-routing.md`, is managed core, so every
+consumer receives the current models through the normal release and sync pull
+request, at the cost of a PATCH release whenever a model changes. A project
+that needs a different model for a tier does not edit the table: it writes only
+the rows it changes in `.agents/model-routing.local.md`, which is optional,
+belongs to the project, and is not shipped. `dispatch.md` reads the table
+first and the overlay after it. `friday-lock` reads only the payload and the
+lock, so the overlay is neither classified nor compared, and it is not listed
+in `bin/managed-core.txt`.
 
 ## The tools, and when each runs
 
@@ -188,7 +192,7 @@ does not discover arbitrary skills or install a consumer's domain workflow.
 
 ## Ownership: managed core, seeds, and overlays
 
-The managed core is exact: existing consumers compare these twenty files
+The managed core is exact: existing consumers compare these twenty-three files
 byte-for-byte with their reviewed Friday version.
 
 ```
@@ -199,6 +203,7 @@ byte-for-byte with their reviewed Friday version.
 .agents/docs/git-guideline/git-commit.md
 .agents/docs/git-guideline/pr-evidence.md
 .agents/docs/git-guideline/safety-boundary.md
+.agents/model-routing.md
 .agents/bin/setup.sh
 .agents/bin/check-auto-merge
 .agents/hooks/check-collaborative-git.sh
@@ -211,7 +216,9 @@ byte-for-byte with their reviewed Friday version.
 .agents/skills/git/commit/SKILL.md
 .agents/skills/git/create-pr/SKILL.md
 .agents/skills/git/github-pr-verify/SKILL.md
+.agents/skills/git/github-pr-verify/agents/openai.yaml
 .agents/skills/git/push/SKILL.md
+.github/workflows/secret-scan.yml
 ```
 
 The three [`githooks`](../payload/.agents/githooks) files are Git hooks rather
@@ -237,10 +244,10 @@ managed core. Existing consumers reconcile them manually:
 AGENTS.md                                    root pointer
 CLAUDE.md                                    root pointer for Claude Code
 .agents/AGENTS.md                            shared policy router
-.agents/model-routing.md                     tier-to-model table
 .agents/protected-paths.conf                 protected-paths list (empty seed)
 .agents/auto-merge                           auto-merge opt-out seed (on)
 .gitignore                                   temporary-file ignore rule
+.gitleaks.toml                               gitleaks configuration read by secret-scan.yml
 .claude/settings.json                        Claude PreToolUse wiring
 .claude/hooks/guard-collaborative-git.sh     generated symlink to the guard
 .claude/hooks/guard-protected-paths.sh       generated symlink to the protected-paths guard
@@ -308,10 +315,11 @@ Before promoting changes from a consumer such as pet-care, agree the shared
 file list and verify every transitive reference is shipped or explicitly
 provided by the consuming project. Do not copy a whole `.agents/` directory:
 domain paths, routing, runtime settings, and project overlays need separate
-review. Dispatch ships split into two parts: model-free rules in the managed core
-(`.agents/docs/dispatch.md`) and the tier-to-model table as a consumer-owned
-seed (`.agents/model-routing.md`), so a core rule may rely on tiers without
-coupling consumers to vendor model names. Test the reviewed
+review. Dispatch ships split into two parts: model-free rules
+(`.agents/docs/dispatch.md`) and the tier-to-model table
+(`.agents/model-routing.md`), both managed core, so a core rule may rely on
+tiers without naming vendor models, and a project's own rows go in the
+optional `.agents/model-routing.local.md`. Test the reviewed
 kit in a disposable project before adoption; this is not permission to refresh
 an existing consumer or change personal settings.
 

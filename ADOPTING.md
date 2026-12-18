@@ -188,6 +188,7 @@ nothing is written. Look only at the path on each `SEED` or `CONFLICT` line.
 | `SEED .agents/AGENTS.md` | your routing table | **expected** — keep yours; add Friday's routing rows to it |
 | `SEED .agents/protected-paths.conf` | your protected-paths list | **expected** — keep yours; if it is missing, nothing is protected until you add one (an empty copy of the seed is enough to start) |
 | `SEED .gitignore` | yours | **expected** — append Friday's entries |
+| `SEED .gitleaks.toml` | your gitleaks configuration | **expected** — keep yours; the managed `secret-scan.yml` reads it, and fails until the project has one (a copy of the seed is enough to start) |
 | `SEED .claude/settings.json` | your runtime wiring | **expected** — add Friday's handler to your `hooks` array, do not replace the file; if it is missing the install's self-check fails until you do |
 | `SEED .codex/hooks.json` | your Codex wiring | **expected** — same |
 | `SEED .agents/hooks.json` | your `agy` wiring | **expected** — add Friday's `friday-guards` group, do not replace the file; if it is missing the install's self-check fails until you do |
@@ -202,7 +203,7 @@ file that is already identical is not a conflict; it reads `IDENTICAL`.
 
 ### A real conflict
 
-A CONFLICT on one of the twenty managed-core files means your copy and
+A CONFLICT on one of the twenty-three managed-core files means your copy and
 Friday's have diverged. Reconcile it file by file, in a reviewed commit, against
 the release you are taking:
 

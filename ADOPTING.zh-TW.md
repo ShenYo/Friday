@@ -149,6 +149,7 @@ self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/setti
 | `SEED .agents/AGENTS.md` | 你的路由表 | **預期** —— 保留你的；把 Friday 的路由列加進去 |
 | `SEED .agents/protected-paths.conf` | 你的 protected-paths 清單 | **預期** —— 保留你的；缺少時在你加上之前什麼都不受保護（先放一份空的 seed 即可） |
 | `SEED .gitignore` | 你的 | **預期** —— 把 Friday 的條目附加上去 |
+| `SEED .gitleaks.toml` | 你的 gitleaks 設定 | **預期** —— 保留你的；managed 的 `secret-scan.yml` 會讀它，專案沒有時會失敗（先放一份 seed 的副本即可） |
 | `SEED .claude/settings.json` | 你的 runtime 接線 | **預期** —— 把 Friday 的 handler 加進你的 `hooks` 陣列，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
 | `SEED .codex/hooks.json` | 你的 Codex 接線 | **預期** —— 同上 |
 | `SEED .agents/hooks.json` | 你的 `agy` 接線 | **預期** —— 把 Friday 的 `friday-guards` 群組加進去，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
@@ -162,7 +163,7 @@ managed core，最終必須 byte-identical。已經完全相同的 managed 檔�
 
 ### 真衝突
 
-CONFLICT 出現在二十個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
+CONFLICT 出現在二十三個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
 請逐檔對照你要採用的 release 調和，並放在一次經審查的 commit 裡：
 
 ```sh

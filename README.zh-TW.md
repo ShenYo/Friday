@@ -45,11 +45,11 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 | 個人 Skills 或偏好 | 讓個人範圍維持個人 | 留在你的個人層；不要把它推進 Friday。 |
 | 專案特有的政策或檢查 | 保留消費端的所有權 | 在審查過共享 baseline 之後，再新增消費端 overlay。 |
 
-## 現況（2026-12-08）
+## 現況（2026-12-18）
 
-> **摘要**：managed core 現為二十檔，最新 release 是 v1.7.0（2026-12-08），新增 agy `run_command` guard adapter、含 model 表 seed 的 dispatch tier，
-> 以及 create-pr 的摘要與風險指引。pet_care 與 Finance 兩個 consumer 記錄的是 v1.6.0；
-> v1.7.0 改了 managed-core 檔案，各 consumer 會收到 sync PR，兩個新 seed 要照 release note 手動複製。已知限制：只有一位維護者、
+> **摘要**：managed core 現為二十檔，最新 release 是 v1.8.0（2026-12-18），self-check 現在會驗證 agy hook 接線，
+> `friday-propagate` 會把缺少的 seed 提供一次，CI 與 `friday-behind.yml` seed 改只在 macOS 執行。pet_care 與 Finance 兩個 consumer 記錄的是 v1.7.0；
+> v1.8.0 改了 managed-core 檔案，各 consumer 會收到 sync PR（未取得的 seed 會一併提供一次），既有的 `friday-behind.yml` 要照 release note 手動改為 `macos-latest`。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
 > external-runtime 收尾，以及 managed-core 更新 bot。
 
@@ -58,7 +58,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 - managed core：20 個檔案，列在 [`bin/managed-core.txt`](./bin/managed-core.txt)。
   `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個，`.agents/docs/dispatch.md` 是第 19 個，`.agents/hooks/agy-pretool-adapter.sh` 是第 20 個。
 - 已發行 `v1.0.0` 與 `v1.0.1`（2026-10-25），`v1.1.0` 與 `v1.1.1`（2026-10-26）、`v1.1.2`（2026-11-03）、`v1.1.3`（2026-11-04），
-  `v1.1.4`（2026-11-10），`v1.2.0`（2026-11-11），`v1.3.0`（2026-11-13），`v1.4.0`（2026-11-22），`v1.5.0`（2026-11-25），`v1.6.0`（2026-11-27），以及 `v1.7.0`（2026-12-08）：
+  `v1.1.4`（2026-11-10），`v1.2.0`（2026-11-11），`v1.3.0`（2026-11-13），`v1.4.0`（2026-11-22），`v1.5.0`（2026-11-25），`v1.6.0`（2026-11-27），`v1.7.0`（2026-12-08），以及 `v1.8.0`（2026-12-18）：
   `v1.1.0` 帶來 `.agents/bin/setup.sh`、`CLAUDE.md` seed 與以 release 為準的安裝（`install.sh` 安裝 release，而不是 checkout）。
   consumer 只以 release 接收 managed core（見 [發行版本（Releases）](./docs/releases.md#releases)）。
   `v1.2.0` 把 protected-paths guard 與 `github-pr-verify` 收進 managed core。`v1.3.0` 讓該 guard 跟著 Bash 指令裡的 `cd` 與 `pushd`。
@@ -66,9 +66,9 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
   `v1.5.0` 補強 protected-paths guard（更多寫入寫法、續行），並新增 default branch 的 ruleset seed。
   `v1.6.0` 讓 agent 的 auto-merge 受新的 `.agents/bin/check-auto-merge` 把關，新增 `.agents/auto-merge` 退出用的 seed，
   並讓 protected-paths 掃描對很長的 clause 維持線性。`v1.7.0` 新增 `agy` `run_command` guard adapter、含 model 表 seed 的 dispatch tier，
-  讓 `setup.sh` 可在 linked worktree 執行，以及 `create-pr` 的摘要與風險指引。
-- 兩個 consumer，`pet_care` 與 Finance，都記錄 `v1.6.0`。`v1.7.0` 改了 managed-core 檔案，`friday-propagate` 會在各自開 sync PR；
-  `.agents/hooks.json` 與 `.agents/model-routing.md` 兩個 seed 要手動複製（見 [v1.7.0 的 release note](./docs/changelog/v1.md#v170-2026-12-08)）。
+  讓 `setup.sh` 可在 linked worktree 執行，以及 `create-pr` 的摘要與風險指引。`v1.8.0` 讓 consumer self-check 驗證 `agy` hook 接線、讓 `friday-propagate` 將每個缺少的 seed 提供一次、把 CI 測試與 `friday-behind.yml` seed 改為只在 macOS 執行，並在 architecture 文件補充變更與 seed 如何抵達 consumer 的概覽。
+- 兩個 consumer，`pet_care` 與 Finance，都記錄 `v1.7.0`。`v1.8.0` 改了 managed-core 檔案，`friday-propagate` 會在各自開 sync PR（並將缺少的 seed 提供一次，包含 `.agents/hooks.json`）；
+  既有的 `.github/workflows/friday-behind.yml` 要手動把 `runs-on` 改成 `macos-latest`（見 [v1.8.0 的 release note](./docs/changelog/v1.md#v180-2026-12-18)）。
 - `main` 上要求 CI：macOS 上的測試、shellcheck 與 gitleaks
   （[`ci.yml`](./.github/workflows/ci.yml)）。
 

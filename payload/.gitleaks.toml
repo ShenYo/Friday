@@ -9,3 +9,7 @@ useDefault = true
 [[allowlists]]
 description = "pre-commit's test fixtures: deliberately fake credentials"
 paths = ['''(^|/)\.agents/hooks/check-collaborative-git\.sh$''']
+
+[[allowlists]]
+description = "the lock records a sha256 beside the name secret-scan, which reads as a key"
+paths = ['''^\.friday-lock\.json$''']

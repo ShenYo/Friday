@@ -434,7 +434,10 @@ expect "in sync" "a consumer's own .gitleaks.toml"
 setup
 printf '| `fast` | `haiku`, effort `low` | - | - |\n' > "$consumer/.agents/model-routing.local.md"
 expect "in sync" "a consumer's optional .agents/model-routing.local.md"
-grep -qxF '.agents/model-routing.local.md' "$kit/bin/managed-core.txt" && { total=$((total + 1)); echo "FAIL the overlay must not be listed in managed-core.txt"; fails=$((fails + 1)); }
+total=$((total + 1))
+if grep -qxF '.agents/model-routing.local.md' "$kit/bin/managed-core.txt"; then
+  echo "FAIL the overlay must not be listed in managed-core.txt"; fails=$((fails + 1))
+else echo "ok   the overlay is not listed in managed-core.txt"; fi
 
 # #76: a payload file that managed-core.txt does not classify is refused.
 setup

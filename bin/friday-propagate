@@ -17,6 +17,12 @@
 # is `behind`, branch from its main, copy the managed-core files whose content
 # moved, refresh the lock, commit, push and open a pull request.
 #
+# A file that joined the managed core (a former seed, say) is carried over the
+# consumer's copy only when that copy is byte-identical to the payload copy in
+# the release its lock records. An edited copy, or one whose release cannot be
+# read here, is refused with the file named: a copy not proven unmodified is
+# never overwritten.
+#
 # Each consumer that is `in sync` or `behind` is also fetched (`git fetch origin
 # main`, which updates its origin/main and FETCH_HEAD), in a --dry-run too, to
 # decide which seeds to offer. When that fetch fails, an `in sync` consumer is
@@ -245,6 +251,22 @@ seed_blocker() { # <target> <commit> <rel> [early]
     else echo "something is already there, ignored or untracked"; fi
     return
   done
+}
+# Why <rel> of <target> cannot be proven an unmodified copy of the one in the
+# release its lock records; nothing when it can. Only the commit the lock holds
+# is read (a tag can move), from this checkout's Git objects; a commit or a file
+# it cannot read, a link, or a copy that differs from that release's, is not proof.
+unmodified_blocker() { # <target> <rel>
+  local c
+  c=$(jq -r '.friday.commit? | strings' "$1/$CONSUMER_LOCK" 2>/dev/null)
+  if ! [[ $c =~ ^[0-9a-f]{40}$ ]] || ! git -C "$KIT_ROOT" cat-file -e "$c^{commit}" 2>/dev/null; then
+    echo "the release its lock records cannot be read here"; return
+  fi
+  git -C "$KIT_ROOT" cat-file -e "$c:payload/$2" 2>/dev/null \
+    || { echo "that release did not ship it"; return; }
+  if [ -L "$1/$2" ] || ! git -C "$KIT_ROOT" show "$c:payload/$2" 2>/dev/null | cmp -s - "$1/$2"; then
+    echo "it differs from that release's copy"
+  fi
 }
 # Back to main, and drop the branch this run made. Nothing was committed to it,
 # and left behind it would refuse the next run as "already exists".
@@ -530,15 +552,21 @@ for target in "$@"; do
   added=()
   while IFS= read -r rel; do [ -n "$rel" ] && added+=("$rel"); done < <(
     printf '%s\n' "$status" | sed -n 's/^  \(.*\) (new in the payload)$/\1/p')
-  own=""
+  own=""; carried=""
   for rel in ${added+"${added[@]}"}; do
-    if [ -f "$target/$rel" ] && ! blob "$rel" | cmp -s - "$target/$rel"; then own="$own $rel"; fi
+    if [ -f "$target/$rel" ] && ! blob "$rel" | cmp -s - "$target/$rel"; then
+      if [ -z "$(unmodified_blocker "$target" "$rel")" ]; then carried="$carried $rel"
+      else own="$own $rel$(unmodified_blocker "$target" "$rel" | sed 's/^/ (/;s/$/)/')"; fi
+    fi
   done
   if [ -n "$own" ]; then
     note "REFUSED — joined the managed core, and this repository has its own version:$own"
-    note "Reconcile each by hand, then run 'friday-lock write'. Nothing was touched."
+    note "By hand, in this repository's own pull request: move what is its own in each file to a file of its own"
+    note "(for .agents/model-routing.md, its own rows go in .agents/model-routing.local.md), replace the file"
+    note "with the copy in release $tag, merge, then run friday-propagate again. Nothing was touched."
     refused=$((refused + 1)); continue
   fi
+  [ -z "$carried" ] || note "carrying over an unmodified copy of the release this lock records:$carried"
   if [ ${#moved[@]} -eq 0 ] && [ ${#added[@]} -eq 0 ] && [ ${#offers[@]} -eq 0 ]; then
     note "behind, but no managed-core file differs — nothing to do"; skipped=$((skipped + 1)); continue
   fi
@@ -610,7 +638,15 @@ for target in "$@"; do
     [ -f "$target/$rel" ] || { moved_again+=("$rel"); continue; }
     blob "$rel" | cmp -s - "$target/$rel" || moved_again+=("$rel")
   done
-  if [ "$again_state" != "$want_state" ] || [ "${moved_again[*]:-}" != "${moved[*]:-}" ]; then
+  # What was carried over an older copy was proven unmodified before the pull;
+  # the pull may have brought an edit of it.
+  carried_again=""
+  for rel in ${added+"${added[@]}"}; do
+    if [ -f "$target/$rel" ] && ! blob "$rel" | cmp -s - "$target/$rel" && [ -z "$(unmodified_blocker "$target" "$rel")" ]; then
+      carried_again="$carried_again $rel"
+    fi
+  done
+  if [ "$again_state" != "$want_state" ] || [ "${moved_again[*]:-}" != "${moved[*]:-}" ] || [ "$carried_again" != "$carried" ]; then
     note "REFUSED — after pulling main the consumer reads '${again_state:-unknown}', not what was checked:"
     printf '%s\n' "$again" | sed -n -E '/^(DRIFTED|BEHIND|RETIRED)/,/^$/p' | sed 's/^/    /'
     abandon_branch "$target" "$branch"

@@ -1124,6 +1124,68 @@ PATH="$case_dir/gitshim:$shim:$PATH" bash "$kit/bin/friday-propagate" "$c" > "$c
 check "origin/main unresolved: refused with a reason, not an empty tail" \
   bash -c "grep -q 'to decide which seeds to offer: origin/main does not resolve' '$case_dir/run.log'"
 
+# 58. A consumer shaped like v1.8.0: the model table was a seed then. Its lock
+#     lists the table in `seeds_offered` and not in `managed_core`, and the
+#     release being carried makes it managed core with new content.
+table=.agents/model-routing.md
+table_was_a_seed() { # a kit whose first release (v1.1.0) holds the table as a seed, a consumer that took it
+  new_case
+  sed -i.orig "s|^$table\$|!$table|" "$kit/bin/managed-core.txt"
+  gq -C "$kit" commit -qam "payload: the model table is a seed"; release v1.1.0
+  new_consumer c1; c="$case_dir/c1"
+  cp -p "$kit/payload/$table" "$c/$table"
+  push_main "$c" "chore: take the model table seed"
+  mv "$kit/bin/managed-core.txt.orig" "$kit/bin/managed-core.txt"
+  printf '\n| new models |\n' >> "$kit/payload/$table"
+  gq -C "$kit" commit -qam "payload: the model table joins the managed core"; release v1.2.0
+}
+table_was_a_seed
+check "v1.8.0 shape: the lock lists the table as offered and not as managed" \
+  bash -c "jq -e --arg f '$table' '(.seeds_offered | index(\$f)) and (.managed_core | has(\$f) | not)' '$c/.friday-lock.json' >/dev/null"
+run "$c"
+br="chore/sync-managed-core-v1.2.0"
+check "unmodified older copy: carried, not refused" bash -c "! grep -q REFUSED '$case_dir/run.log' && [ -e '$GH_SHIM_LOG/1.args' ]"
+check "unmodified older copy: the branch holds the release's table" \
+  bash -c "git -C '$c' show '$br:$table' | cmp -s - '$kit/payload/$table'"
+check "unmodified older copy: the lock records the table" \
+  bash -c "git -C '$c' show '$br:.friday-lock.json' | jq -e --arg f '$table' '.managed_core | has(\$f)' >/dev/null"
+git -C "$c" checkout -q "$br"
+check "unmodified older copy: the branch reads in sync" bash -c "bash '$kit/bin/friday-lock' check '$c' | grep -q '^status: in sync'"
+git -C "$c" checkout -q main
+check "unmodified older copy: the consumer is back on main, table untouched there" \
+  bash -c "[ \"\$(git -C '$c' branch --show-current)\" = main ] && ! grep -q 'new models' '$c/$table'"
+
+# The same, with the copy edited: refused with the file named, left as it is.
+table_was_a_seed
+printf '| our own row |\n' >> "$c/$table"; push_main "$c" "docs: our own model row"
+run "$c"
+check "edited copy: refused, the file named" refused_saying "joined the managed core, and this repository has its own version: $table"
+check "edited copy: the refusal says what to do by hand" \
+  bash -c "grep -q 'model-routing.local.md' '$case_dir/run.log' && grep -q 'replace the file' '$case_dir/run.log' && grep -q 'run friday-propagate again' '$case_dir/run.log'"
+check "edited copy: the edit is still there" grep -q 'our own row' "$c/$table"
+check "edited copy: nothing opened, no branch left" nothing_opened "$c"
+
+# A lock whose release this checkout cannot read proves nothing about the copy.
+table_was_a_seed
+edit_lock "$c" '.friday.commit = "0000000000000000000000000000000000000000" | .friday.tag = null'
+push_main "$c" "chore: a lock naming a release nobody can read"
+run "$c"
+check "unreadable release: refused, the file named" refused_saying "joined the managed core, and this repository has its own version: $table"
+check "unreadable release: the reason is said" grep -q 'cannot be read here' "$case_dir/run.log"
+check "unreadable release: the table is untouched, nothing opened" \
+  bash -c "! grep -q 'new models' '$c/$table' && [ ! -e '$GH_SHIM_LOG/1.args' ] && [ -z \"\$(git -C '$c' branch --list 'chore/*')\" ]"
+
+# An edit that reaches the consumer's main between the check and the pull is
+# not carried over: the copy was proven unmodified before the pull, not after.
+table_was_a_seed
+git clone -q "$c.git" "$case_dir/elsewhere"
+printf '| edited on the remote |\n' >> "$case_dir/elsewhere/$table"
+gq -C "$case_dir/elsewhere" commit -qam "docs: edit the table on the remote" && gq -C "$case_dir/elsewhere" push -q origin main
+run "$c"
+check "edited by the pull: refused after the pull" grep -q "after pulling main the consumer reads" "$case_dir/run.log"
+check "edited by the pull: nothing opened, the remote's edit is kept" \
+  bash -c "[ ! -e '$GH_SHIM_LOG/1.args' ] && git -C '$c.git' show main:$table | grep -q 'edited on the remote'"
+
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

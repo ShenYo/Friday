@@ -177,37 +177,35 @@ that their decision is needed.
 2. **Review while it is a draft.** Fresh-agent review, replies, fixes, and
    automated review threads run while the pull request stays a draft.
 3. **Before marking ready, lock the head.** Record the reviewed `head` SHA, wait
-   for every check on it to finish, and re-read the PR's remote `head`
-   immediately before `gh pr ready`; if it moved, stay in draft and re-verify
-   the new head. If `gh pr ready`, `gh pr ready --undo`, or the fallback label
-   edit fails, read back `gh pr view <n> -R <owner>/<repo> --json isDraft,labels`
-   and confirm the draft/label state before deciding what happened.
-4. **End states** (once every check on the locked `head` has finished):
-   - **Consensus and every check passed:** a skipped required check never counts
-     as a pass (take the next branch). Mark ready
-     (`gh pr ready <n> -R <owner>/<repo>`), wait for any new checks or review
-     bots triggered by marking ready (workflows on `ready_for_review`, bots
-     that skip drafts) to finish, and re-list unresolved review threads before
-     posting the closing comment with the verified head SHA. Re-confirm
-     unresolved threads and `head` immediately before arming, arm auto-merge
-     only where [Arming auto-merge](#arming-auto-merge) allows it, and tell the
-     owner. If a post-ready bot raises a finding, a thread is unresolved, or
-     `head` moved, do not arm: return to draft
-     (`gh pr ready <n> --undo -R <owner>/<repo>`, or add the `draft` label
-     back) to fix and re-review, or hand to the owner without arming.
-   - **Owner must decide something (or a required check was skipped):** mark
-     ready (if still draft) with the same head-SHA and `isDraft`/`labels`
-     read-back checks, post the closing comment naming what needs a decision,
-     any skipped required check under "Not verified", and the verified head SHA,
-     do not arm auto-merge, and tell the owner.
-   - **A check failed:** keep the pull request a draft (or return it to draft
-     with `gh pr ready <n> --undo -R <owner>/<repo>`, applying the same
-     `isDraft`/`labels` read-back on failure, if a post-ready check failed) and
+   for every check on it to finish, and re-read the PR's remote `head` before
+   marking ready; if it moved, stay in draft and re-verify the new head. If
+   `gh pr ready`, `gh pr ready --undo`, or the fallback label edit fails, read
+   back `gh pr view <n> -R <owner>/<repo> --json isDraft,labels` and confirm the
+   draft/label state before deciding what happened.
+4. **Mark ready, wait, then pick the end state.** Unless a check already failed
+   on the locked `head` (go straight to the first branch), mark ready
+   (`gh pr ready <n> -R <owner>/<repo>`) and wait for the checks and review bots
+   that marking ready triggers (workflows on `ready_for_review`, bots that skip
+   drafts) to finish. Then take the first branch that fits:
+   - **A check failed** (on the draft or after marking ready; this wins over an
+     owner decision): keep the pull request a draft, or return it to draft
+     (`gh pr ready <n> --undo -R <owner>/<repo>`) if it is already ready, and
      tell the owner, who decides (fix, re-run, or record a known-flaky check in
      the repository's docs).
-5. **Disarm when interrupting.** If the review loop stops, or the pull request
-   needs the owner, while auto-merge is armed, disarm it
-   (`gh pr merge <n> --disable-auto -R <owner>/<repo>`).
+   - **Owner must decide something, or a required check is still skipped:** post
+     the closing comment naming what needs a decision, any skipped required
+     check under "Not verified", and the verified head SHA; do not arm
+     auto-merge; tell the owner.
+   - **Consensus and every required check passed** (a skipped required check
+     never counts as a pass): re-list unresolved review threads and re-read
+     `head`. If a post-ready bot raised a finding, a thread is unresolved, or
+     `head` moved, do not post the closing comment or arm: return to draft to
+     fix and re-review, or hand to the owner without arming. Otherwise post the
+     closing comment with the verified head SHA, arm auto-merge only where
+     [Arming auto-merge](#arming-auto-merge) allows it, and tell the owner.
+5. **Disarm on interruption.** If auto-merge is armed and then a new finding
+   appears, `head` moves, a check fails, or the review loop is abandoned,
+   disarm it (`gh pr merge <n> --disable-auto -R <owner>/<repo>`).
 
 ## Permanent agent-prohibited operations
 

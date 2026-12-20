@@ -12,7 +12,17 @@ vendor models and efforts, and it is Friday's: do not edit it in a project.
 A project that needs a different model or effort writes only the rows it
 changes in `.agents/model-routing.local.md`. That file is optional, belongs
 to the project, and is not shipped. Read the base table first, then the
-overlay: a row in the overlay replaces the base row of the same tier and CLI.
+overlay. The overlay's unit is a cell, one tier in one CLI column: a cell
+that holds a value replaces the base cell, and an empty cell or `-` keeps the
+base value; it does not mean "no model". For example, this overlay changes
+only `fast` on Claude Code; every other cell stays as the base table has it:
+
+```markdown
+| Tier | Claude Code | Codex CLI | agy |
+| --- | --- | --- | --- |
+| `fast` | `haiku`, effort `low` | - | - |
+```
+
 If the table cannot be read, the Commander asks the user which model and
 effort to use for each tier it needs; review and verification are never
 dispatched on a guessed tier.
@@ -162,7 +172,7 @@ never staged or committed.
 A writer runs in its own worktree with edits allowed; a reviewer or verifier
 that runs tests or writes mutants runs the same way in its own worktree or
 throwaway copy, integrating nothing. A pure reader runs read-only with no
-worktree. Look up `<model>`, `<effort>`, and `<display name>` in
+worktree. Look up `<model>`, `<effort>`, and `<agy model>` in
 [`../model-routing.md`](../model-routing.md) and its overlay (or ask the user
 if the table cannot be read; never guess a tier for review or verification). Build `<copy>` from
 the head commit being verified (for example,
@@ -185,11 +195,11 @@ codex exec -C <copy> --skip-git-repo-check --sandbox workspace-write -m <model> 
 codex exec --ephemeral --sandbox read-only -m <model> -c model_reasoning_effort=<effort> "$(cat <brief>)"
 
 # agy writer (attach the prompt as -p=, or agy takes the next flag as the prompt):
-cd <worktree> && agy --model '<display name>' --mode auto -p="$(cat <brief>)"
+cd <worktree> && agy --model '<agy model>' --mode auto -p="$(cat <brief>)"
 # agy verifier running tests in a throwaway copy (TMPDIR inside copy for mktemp):
-cd <copy> && mkdir -p .tmp && TMPDIR="$PWD/.tmp" agy --model '<display name>' --mode auto -p="$(cat <brief>)"
+cd <copy> && mkdir -p .tmp && TMPDIR="$PWD/.tmp" agy --model '<agy model>' --mode auto -p="$(cat <brief>)"
 # agy pure reader (explicit read-only mode):
-agy --model '<display name>' --mode plan -p="$(cat <brief>)"
+agy --model '<agy model>' --mode plan -p="$(cat <brief>)"
 ```
 
 Claude writers and test-running verifiers use `--permission-mode auto`

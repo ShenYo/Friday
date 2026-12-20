@@ -63,11 +63,11 @@ describes the present.
 | Personal skills or preferences | Keep personal scope personal | Keep them in your personal layer; do not promote them into Friday. |
 | Project-specific policy or checks | Preserve consumer ownership | Add a consumer overlay after reviewing the shared baseline. |
 
-## Status (2026-12-08)
+## Status (2026-12-18)
 
-> **中文摘要**：managed core 現為二十檔，最新 release 是 v1.7.0（2026-12-08），新增 agy `run_command` guard adapter、含 model 表 seed 的 dispatch tier，
-> 以及 create-pr 的摘要與風險指引。pet_care 與 Finance 兩個 consumer 記錄的是 v1.6.0；
-> v1.7.0 改了 managed-core 檔案，各 consumer 會收到 sync PR，兩個新 seed 要照 release note 手動複製。已知限制：只有一位維護者、
+> **中文摘要**：managed core 現為二十檔，最新 release 是 v1.8.0（2026-12-18），self-check 現在會驗證 agy hook 接線，
+> `friday-propagate` 會把缺少的 seed 提供一次，CI 與 `friday-behind.yml` seed 改只在 macOS 執行。pet_care 與 Finance 兩個 consumer 記錄的是 v1.7.0；
+> v1.8.0 改了 managed-core 檔案，各 consumer 會收到 sync PR，並一併收到四個缺少的 seed（其中 `.agents/hooks.json` 必須保留）；兩個 consumer 已把 `friday-behind.yml` 與 self-check job 改到 macOS。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
 > external-runtime 收尾，以及 managed-core 更新 bot。
 
@@ -78,7 +78,7 @@ In place:
   `.agents/hooks/guard-protected-paths.sh` the 16th, `github-pr-verify` the 17th, `.agents/bin/check-auto-merge` the 18th, `.agents/docs/dispatch.md` the 19th and `.agents/hooks/agy-pretool-adapter.sh` the 20th.
 - Released as `v1.0.0` and `v1.0.1` (2026-10-25), then `v1.1.0` and `v1.1.1`
   (2026-10-26), `v1.1.2` (2026-11-03), `v1.1.3` (2026-11-04), `v1.1.4`
-  (2026-11-10), `v1.2.0` (2026-11-11), `v1.3.0` (2026-11-13), `v1.4.0` (2026-11-22), `v1.5.0` (2026-11-25), `v1.6.0` (2026-11-27) and `v1.7.0` (2026-12-08): `v1.1.0` brought `.agents/bin/setup.sh`, the `CLAUDE.md` seed and
+  (2026-11-10), `v1.2.0` (2026-11-11), `v1.3.0` (2026-11-13), `v1.4.0` (2026-11-22), `v1.5.0` (2026-11-25), `v1.6.0` (2026-11-27), `v1.7.0` (2026-12-08) and `v1.8.0` (2026-12-18): `v1.1.0` brought `.agents/bin/setup.sh`, the `CLAUDE.md` seed and
   release-based install (`install.sh` installs a release, not the checkout). Consumers receive the managed core only as a release
   (see [Releases](./docs/releases.md#releases)). `v1.2.0` brought the
   protected-paths guard and `github-pr-verify` into the managed core. `v1.3.0` made that guard follow `cd` and `pushd` in a Bash command.
@@ -86,10 +86,13 @@ In place:
   protected-paths guard (more write spellings, line continuations) and added a default-branch ruleset seed. `v1.6.0` gated agent
   auto-merge on the new `.agents/bin/check-auto-merge` script, added the `.agents/auto-merge` opt-out seed, and kept the
   protected-paths scan linear on a long clause. `v1.7.0` added the `agy` `run_command` guard adapter, dispatch tiers
-  with a model-table seed, `setup.sh` in a linked worktree, and summary and risk guidance in `create-pr`.
-- Both consumers, `pet_care` and Finance, record `v1.6.0`. `v1.7.0` changed managed-core
-  files, so `friday-propagate` opens a sync PR in each; the `.agents/hooks.json` and `.agents/model-routing.md`
-  seeds are copied by hand (see the [v1.7.0 note](./docs/changelog/v1.md#v170-2026-12-08)).
+  with a model-table seed, `setup.sh` in a linked worktree, and summary and risk guidance in `create-pr`. `v1.8.0` made the consumer self-check verify `agy` hook wiring, made `friday-propagate` offer each missing seed once, moved CI tests and the `friday-behind.yml` seed to macOS only, and added an architecture overview of how changes and seeds reach consumers.
+- Both consumers, `pet_care` and Finance, record `v1.7.0`. `v1.8.0` changed managed-core
+  files, so `friday-propagate` opens a sync PR in each. It also offers the four seeds both consumers
+  lack (`.agents/hooks.json`, `.agents/model-routing.md`, `.agents/auto-merge`,
+  `.github/rulesets/main.json`); `.agents/hooks.json` must be kept, as the self-check needs it. Both
+  consumers have already moved `friday-behind.yml` and their self-check job to `macos-latest`
+  (see the [v1.8.0 note](./docs/changelog/v1.md#v180-2026-12-18)).
 - CI is required on `main`: the test suites on macOS, shellcheck, and gitleaks
   ([`ci.yml`](./.github/workflows/ci.yml)).
 

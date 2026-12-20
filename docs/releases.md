@@ -127,7 +127,9 @@ This section is normative for Friday's MVP lifecycle.
   moves is reported by `friday-lock check` as `status: tag-moved`. Mutable
   branch names are not releases.
 - A consumer owner manually adopts a reviewed release and preserves that
-  consumer's seeds, runtime integration, and overlays. Friday does not
+  consumer's seeds, runtime integration, and overlays. `friday-propagate` offers
+  a missing seed once, in the pull request the owner reviews, and records the
+  offer in the lock's `seeds_offered`; it never changes a seed that exists. Friday does not
   auto-sync or automatically update an existing consumer.
 - When recovery is needed, the Friday maintainer proposes a reviewed rollback
   or reconciliation. The consumer owner executes the reviewed revert or

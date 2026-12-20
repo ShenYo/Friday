@@ -112,7 +112,9 @@ bash "$FRIDAY/install.sh" --managed-only "$TARGET"
 ```
 
 `--managed-only` 複製 release 的 managed core、執行 `.agents/bin/setup.sh`，並寫入 lock。seeds 不論
-內容為何都仍是你的，預覽會把每一個列出來，讓你看到還有哪些要以人工調和：
+內容為何都仍是你的，預覽會把每一個列出來，讓你看到還有哪些要以人工調和。全新安裝不會把任何 seed 記為
+已提供（`seeds_offered: []`），所以下一次 [propagation](#持續保持最新) 會把缺少的每個 seed 提供一次；
+不要的從該 branch 刪掉。若已有 lock，則保留該 lock 已列出的 seed，所以你拒絕過的仍不會再被提供：
 
 ```
 NEW .agents/docs/agent-rules.md
@@ -124,6 +126,7 @@ SEED .agents/protected-paths.conf (missing; not created)
 SEED .gitignore (yours; not touched)
 SEED .claude/settings.json (yours; not touched)
 SEED .codex/hooks.json (identical to Friday's; not touched)
+SEED .agents/hooks.json (missing; not created)
 ```
 
 `SEED` 那一行也可能是 `(missing; not created)`；release 有附 `setup.sh` 時，兩個 root pointer
@@ -131,7 +134,7 @@ SEED .codex/hooks.json (identical to Friday's; not touched)
 
 它可與預設的 release、`--release vX.Y.Z`、`--working-tree` 搭配。不加 `--managed-only` 時，同一個專案會被
 拒絕，每個內容不同的 seed 都是一行 `CONFLICT`：這對空 repository 是正確的解讀，對既有專案則是用錯工具。
-self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/settings.json`、`.codex/hooks.json`）
+self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/settings.json`、`.codex/hooks.json`、`.agents/hooks.json`）
 成為專案自己的、並接好線之前，它會失敗。
 
 ### 判讀預覽
@@ -148,12 +151,13 @@ self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/setti
 | `SEED .gitignore` | 你的 | **預期** —— 把 Friday 的條目附加上去 |
 | `SEED .claude/settings.json` | 你的 runtime 接線 | **預期** —— 把 Friday 的 handler 加進你的 `hooks` 陣列，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
 | `SEED .codex/hooks.json` | 你的 Codex 接線 | **預期** —— 同上 |
+| `SEED .agents/hooks.json` | 你的 `agy` 接線 | **預期** —— 把 Friday 的 `friday-guards` 群組加進去，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
 | `CONFLICT core.hooksPath` | 已經接上另一套 hook 管理工具（例如 husky） | **先決定** —— 接上 Friday 的 hook 會取代它，所以先把它的檢查併進一個經過審查的變更，再取消這項設定 |
 | `CONFLICT .git/hooks` | `core.hooksPath` 生效後就不會再執行的 hook | **先決定** —— 把它們做的事移進經過審查的 hook，或刻意捨棄 |
 | `CONFLICT .claude/skills/<name>` | `setup.sh` 要建立的 Skill 連結被擋住，或兩個 Skill 同名 | **先決定** —— 改名或移除擋路的那一個 |
 | **其他任何檔案的 `CONFLICT`** | **managed core** | **真衝突** —— 見下 |
 
-這七個是 Friday 只負責 seed、之後就交給你的全部檔案。它發出的其他東西都是
+`SEED` 列是 Friday 只負責 seed、之後就交給你的檔案（完整清單見 `bin/managed-core.txt` 中以 `!` 開頭的條目）。它發出的其他東西都是
 managed core，最終必須 byte-identical。已經完全相同的 managed 檔案不是衝突，會顯示為 `IDENTICAL`。
 
 ### 真衝突
@@ -283,13 +287,15 @@ Friday 發了新 release 之後，會以 pull request 的形式送到每個 cons
    bash "$FRIDAY/bin/friday-propagate"           ~/path/to/consumer ...
    ```
 
-   它會在每個落後的 consumer 開一個 pull request，帶上有變動的 managed-core 檔案。已經是最新的 consumer 不會被動到。它絕不寫入 seed。pull request 內文會帶上 consumer 所跨 release 範圍內
+   它會在每個落後的 consumer 開一個 pull request，帶上有變動的 managed-core 檔案。已經是最新的 consumer 不會被動到。它絕不覆寫 seed。consumer 缺少的 seed 只會提供一次，放在同一個 pull request（沒有其他變動時則開一個只含 seed 的 pull request）；
+   不要的話從 branch 刪掉，之後不會再提供。pull request 內文會帶上 consumer 所跨 release 範圍內
    每個 release 的 `### Seed changes` 段落（[慣例](./CHANGELOG.md#seed-changes)，英文），沒有 seed 改動時
-   用一行說明，若某個 release 改了 seed 卻沒有該段落則指名提醒；那項修改要由你親手做。
+   用一行說明，若某個 release 改了 seed 卻沒有該段落則指名提醒；consumer 已有的 seed 若要修改，由你親手做。
 3. 想在不改動任何東西的前提下，看每個 consumer 目前的狀況（release tag、讀自其 `origin/main` 的 lock 狀態、
-   開著的 sync pull request），執行
-   `bash "$FRIDAY/bin/friday-propagate" --status ~/path/to/consumer ...`。全部 `in sync` 時結束碼為 `0`，
-   有任何一個不是則為 `3`，工具錯誤或某列讀不到則為 `2`。
+   開著的 sync pull request，以及 `SEEDS TO OFFER`），執行
+   `bash "$FRIDAY/bin/friday-propagate" --status ~/path/to/consumer ...`。全部 `in sync` 且沒有 seed 要提供時
+   結束碼為 `0`；有任何一個不是，或有 consumer 有 seed 要提供（即使它的 lock 是 `in sync`）則為 `3`；
+   工具錯誤或某列讀不到則為 `2`。
 4. 由人 review 並 merge 每個 pull request，然後在每台機器上做第 2 節。
 
 檢查：merge 之後，`bash "$FRIDAY/bin/friday-lock" check "$CONSUMER"` 會顯示 `in sync`。更多細節見[把變更帶到各個 consumer](./docs/updating-consumers.md#carrying-a-change-out-to-consumers)。
@@ -330,7 +336,7 @@ git -C "$FRIDAY" fetch --tags origin && git -C "$FRIDAY" switch main && git -C "
 bash "$FRIDAY/bin/friday-lock" check "$CONSUMER"
 ```
 
-要一次看多個 consumer，執行 `bash "$FRIDAY/bin/friday-propagate" --status <consumer>...`：唯讀的表格，列出 release tag、lock 狀態與開啟中的 sync pull request。
+要一次看多個 consumer，執行 `bash "$FRIDAY/bin/friday-propagate" --status <consumer>...`：唯讀的表格，列出 release tag、lock 狀態、開啟中的 sync pull request 與 `SEEDS TO OFFER`；有 consumer 有 seed 要提供時結束碼為 `3`。
 
 `in sync` 表示已經是最新的。其他狀態，例如 `behind` 或 `tag-moved`，以及各自該怎麼處理，見[查看 consumer 目前的狀態](./docs/updating-consumers.md#knowing-where-a-consumer-stands)。
 
@@ -438,7 +444,7 @@ fork 本身就是 producer，而安裝程式執行的是它所安裝那個 relea
 2. 在 branch 上設定 producer slug（見下），並透過 pull request merge 進 fork 的 `main`：release 是在
    `main` 上經審查的 commit 上建立的（`docs/releases.md`），而且 hook 接好線時，Friday 的 `pre-push`
    hook 會拒絕推送到預設 branch（`docs/safety.md`）。
-3. 第一個 release 的版本號要高於 fork 已有的每個 release tag（upstream 最新的是 `v1.7.0`），讓版本順序
+3. 第一個 release 的版本號要高於 fork 已有的每個 release tag（upstream 最新的是 `v1.8.0`），讓版本順序
    沒有歧義。沒有 `--release`（`friday-propagate` 則是 `--tag`）時，安裝程式與 `friday-propagate` 會挑
    `origin` 上最高的 `vMAJOR.MINOR.PATCH` tag，用一次 `git ls-remote --tags origin` 讀取；只有你的
    checkout 才有的 tag（例如從 upstream remote fetch 來的）挑預設 release 時不列入考慮。如果那個 tag

@@ -146,7 +146,10 @@ bash "$FRIDAY/install.sh" --managed-only "$TARGET"
 
 `--managed-only` copies the managed core of the release, runs `.agents/bin/setup.sh`
 and writes the lock. The seeds stay yours, whatever they hold, and the preview
-lists each one so you see what is left to reconcile by hand:
+lists each one so you see what is left to reconcile by hand. A fresh install records
+none of them as offered (`seeds_offered: []`), so the next [propagation](#staying-current)
+offers each missing one once; delete from its branch any you do not want. Over an
+existing lock, it keeps the seeds that lock already lists, so one you declined stays declined:
 
 ```
 NEW .agents/docs/agent-rules.md
@@ -158,6 +161,7 @@ SEED .agents/protected-paths.conf (missing; not created)
 SEED .gitignore (yours; not touched)
 SEED .claude/settings.json (yours; not touched)
 SEED .codex/hooks.json (identical to Friday's; not touched)
+SEED .agents/hooks.json (missing; not created)
 ```
 
 A `SEED` line can also read `(missing; not created)`, `(missing; setup.sh creates it from
@@ -169,7 +173,7 @@ It works with the default release, with `--release vX.Y.Z`, and with
 with a `CONFLICT` on every seed that differs: that is the right reading for a
 blank repository and the wrong tool for an existing one.
 The self-check still runs last, and fails until the seeds that carry the guard wiring
-(`.claude/settings.json`, `.codex/hooks.json`) are the project's own and wired.
+(`.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`) are the project's own and wired.
 
 ### Reading the preview
 
@@ -186,12 +190,13 @@ nothing is written. Look only at the path on each `SEED` or `CONFLICT` line.
 | `SEED .gitignore` | yours | **expected** — append Friday's entries |
 | `SEED .claude/settings.json` | your runtime wiring | **expected** — add Friday's handler to your `hooks` array, do not replace the file; if it is missing the install's self-check fails until you do |
 | `SEED .codex/hooks.json` | your Codex wiring | **expected** — same |
+| `SEED .agents/hooks.json` | your `agy` wiring | **expected** — add Friday's `friday-guards` group, do not replace the file; if it is missing the install's self-check fails until you do |
 | `CONFLICT core.hooksPath` | another hook manager, such as husky, is already wired | **decide first** — wiring Friday's hooks replaces it, so fold its checks into a reviewed change, then unset it |
 | `CONFLICT .git/hooks` | hooks that `core.hooksPath` would stop running | **decide first** — move what they do into the reviewed hooks, or drop them deliberately |
 | `CONFLICT .claude/skills/<name>` | a Skill link `setup.sh` would make is blocked, or two Skills share a name | **decide first** — rename or remove the one in the way |
 | **`CONFLICT` on anything else** | **the managed core** | **a real conflict** — see below |
 
-Those seven are the only files Friday seeds and then leaves to you. Everything
+The `SEED` lines are the files Friday seeds and then leaves to you (the full list is the `!` entries in `bin/managed-core.txt`). Everything
 else it ships is the managed core, which must end up byte-identical. A managed
 file that is already identical is not a conflict; it reads `IDENTICAL`.
 
@@ -354,16 +359,21 @@ consumer repository's clone.
 
    It opens one pull request in each consumer that is behind, carrying the
    managed-core files that moved. A consumer that is already current is left
-   alone. It never writes a seed. The pull request body carries the
-   `### Seed changes` section of every release in the consumer's range
-   ([the convention](./CHANGELOG.md#seed-changes)), says in one line when no
-   seed changed, and names a release that changed seeds but has no section; the
-   edit is yours to make by hand.
+   alone. It never overwrites a seed. A seed the consumer lacks is offered
+   once, in the same pull request (or a seeds-only one when nothing else moved);
+   delete it from the branch to decline it, and it is not offered again. The
+   pull request body carries the `### Seed changes` section of every release in
+   the consumer's range ([the convention](./CHANGELOG.md#seed-changes)), says in
+   one line when no seed changed, and names a release that changed seeds but has
+   no section; an edit to a seed the consumer already has is yours to make by
+   hand.
 3. To see where each consumer stands (release tag, lock state read from its
-   `origin/main`, open sync pull request) without changing anything, run
+   `origin/main`, open sync pull request, and `SEEDS TO OFFER`) without changing
+   anything, run
    `bash "$FRIDAY/bin/friday-propagate" --status ~/path/to/consumer ...`. It exits
-   `0` when all are in sync, `3` when something is not, `2` on a tool error or an
-   unreadable row.
+   `0` when all are in sync with no seed to offer, `3` when something is not or a
+   consumer has seeds to offer (even with its lock `in sync`), `2` on a tool error
+   or an unreadable row.
 4. Review and merge each pull request. A person does this. Then do step 2 on
    every machine.
 
@@ -412,7 +422,7 @@ on [Releases](https://github.com/ShenYo/Friday/releases).
 bash "$FRIDAY/bin/friday-lock" check "$CONSUMER"
 ```
 
-To see several consumers at once, run `bash "$FRIDAY/bin/friday-propagate" --status <consumer>...`: a read-only table of release tag, lock state and open sync pull request.
+To see several consumers at once, run `bash "$FRIDAY/bin/friday-propagate" --status <consumer>...`: a read-only table of release tag, lock state, open sync pull request and `SEEDS TO OFFER`; a consumer with seeds to offer makes it exit `3`.
 
 `in sync` means current. Every other state, such as `behind` or `tag-moved`, and
 what to do about it, is in
@@ -551,7 +561,7 @@ one of them records the upstream producer. Do this in order:
    `main` (`docs/releases.md`), and Friday's `pre-push` hook refuses a push to
    the default branch when the hooks are wired (`docs/safety.md`).
 3. Number your first release above every release tag the fork already has
-   (upstream's newest is `v1.7.0`), so that its version order is unambiguous.
+   (upstream's newest is `v1.8.0`), so that its version order is unambiguous.
    Without `--release` (or `--tag` for `friday-propagate`), the installer and
    `friday-propagate` choose the highest `vMAJOR.MINOR.PATCH` tag on `origin`,
    read with one `git ls-remote --tags origin`; tags that only your checkout

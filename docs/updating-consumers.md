@@ -30,8 +30,26 @@ integration, and overlays; do not copy a whole `.agents/` directory. Then run
 the clone, and `bash "$FRIDAY/bin/friday-lock" write "$TARGET"` to refresh the
 lock.
 
-A release that changes a seed needs a hand edit the sync does not make, because propagation
-never writes a seed. Its changelog entry has a `### Seed changes` section (capability, who
+Propagation offers a seed a consumer lacks, once, and never touches a seed that exists. A
+seed the consumer's `origin/main` does not have, and its lock's `seeds_offered` does not list,
+is written into the sync pull request (or a seeds-only pull request, on `chore/friday-seeds-<tag>`,
+when nothing else is behind), under its own heading with its release's Capability and Action
+text. It is yours after merge. To decline it, delete the file from the branch before merging:
+the lock records the offer, so it is not offered again. A lock from before the field gets every
+missing seed offered once, and so does a fresh `--managed-only` install, which records none
+(`seeds_offered: []`); over an existing lock it keeps the seeds that lock already lists. Delete
+from the branch any it does not want. `--dry-run` and
+`--status` list what would be offered.
+
+To decide that, a run and a `--dry-run` fetch each consumer's `origin main` (updating its
+`origin/main` and `FETCH_HEAD`); when the fetch fails, an `in sync` consumer is skipped with a
+note and a `behind` one is refused. The branch is cut only from a local `main` equal to that
+`origin/main`. A seed is written only as a new file in real directories: a file, link or
+submodule where a parent directory belongs, or anything already at the path (ignored or
+untracked), refuses the consumer before anything is written.
+
+A release that *changes* a seed needs a hand edit the sync does not make, because propagation
+never overwrites a seed. Its changelog entry has a `### Seed changes` section (capability, who
 is affected, action, check), in the format [`CHANGELOG.md`](../CHANGELOG.md#seed-changes) sets
 out, and `friday-propagate` copies that section into the pull request body. Make the edit in the
 same pull request, then run the check the section names. When the body says `Seed changes: none`,
@@ -142,9 +160,10 @@ to start.
 To see where every consumer stands after a release, without changing anything,
 run `bin/friday-propagate --status <consumer>...`. It prints one row per consumer: the release tag
 (checked on `origin`), the `friday-lock` state read from the consumer's `origin/main` (after a
-`git fetch`, which updates `origin/main` and `FETCH_HEAD` and is the only write), and the open sync pull request with its URL. A consumer on
+`git fetch`, which updates `origin/main` and `FETCH_HEAD` and is the only write), the open sync pull request with its URL, and the seeds it would be offered (`SEEDS TO OFFER`, or `none`). A consumer on
 a feature branch is marked `on <branch>, not main`; a path that cannot be read is a row with the
-reason. Exit status: `0` all in sync, `3` something is not in sync, `2` a tool error or an
+reason. Exit status: `0` all in sync with no seed to offer, `3` something is not in sync or has
+a seed to offer (its lock state can still read `in sync`), `2` a tool error or an
 unreadable row.
 
 ### Being told you are behind
@@ -182,10 +201,9 @@ at its top. The workflow itself can only be exercised on GitHub (run it with
 `workflow_dispatch`); the script's three outcomes are proven locally with a
 shim `gh`.
 
-An existing consumer takes the seed by hand: copy
-`payload/.github/workflows/friday-behind.yml` from the release into the
-consumer in a reviewed commit; the release's `### Seed changes` section says
-the same.
+An existing consumer is offered the seed once by `friday-propagate`; if it declined or
+changed it, edit by hand: copy `payload/.github/workflows/friday-behind.yml` from the release
+into the consumer in a reviewed commit; the release's `### Seed changes` section says the same.
 
 ### Why this is a local command and not a CI bot
 

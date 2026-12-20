@@ -503,6 +503,13 @@ for allowed_command in \
   'git tag v1' \
   'git branch feat/new' \
   'gh pr create --fill' \
+  'gh pr create --draft' \
+  'gh pr create --label draft' \
+  'gh label create draft -R o/r --color BFD4F2 --description "Agent PR not ready for review"' \
+  'gh pr edit 12 -R o/r --add-label draft' \
+  'gh pr edit 12 -R o/r --remove-label draft' \
+  'gh pr ready 12 -R o/r' \
+  'gh pr ready 12 --undo -R o/r' \
   'gh pr view 12' \
   'gh api repos/o/r/pulls/12' \
   'gh api repos/o/r/pulls/12/comments' \

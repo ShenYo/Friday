@@ -16,7 +16,8 @@ approve, close, or reopen: those are human-review checkpoints. Enabling
 auto-merge is one too, except as the "Arming auto-merge" section of that
 document allows: after a fresh-agent review, and only when
 `.agents/bin/check-auto-merge` passes. Do not edit
-reviewers or change labels as part of this skill.
+reviewers or change labels as part of this skill (except the plan-fallback
+`draft` label in "Draft-first pull requests").
 
 ## Inspect
 
@@ -63,8 +64,8 @@ reviewers or change labels as part of this skill.
 
 ## Verify
 
-1. Run `gh pr view --json url,title,baseRefName,headRefName,state,isDraft`.
+1. Run `gh pr view --json url,title,baseRefName,headRefName,state,isDraft,labels`.
 2. Confirm that the returned URL, title, base, head, and open state match the
-   intended PR and that `isDraft` is `true` (or that the body carries the
-   plan-fallback notice when drafts are unavailable). Report them, the
+   intended PR and that `isDraft` is `true` (or that `labels` includes the
+   plan-fallback `draft` label when drafts are unavailable). Report them, the
    uncommitted files excluded (if any), and the verification evidence.

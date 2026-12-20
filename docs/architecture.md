@@ -87,7 +87,7 @@ file.
 
 The managed core follows every release. A seed does not: it is copied once at
 install and is the project's from then on, because projects edit their seeds
-(their `AGENTS.md`, their protected paths, their model table), and overwriting
+(their `AGENTS.md`, their protected paths), and overwriting
 one would destroy the edit. A consumer installed at an early release therefore
 keeps that release's seeds, or its own edited versions of them, while its
 managed core moves on.
@@ -111,7 +111,7 @@ text reaches it with the next release that moves a managed-core file.
 | The release adds a seed the consumer does not have | offered once by propagation, in the sync pull request or a seeds-only one; the lock records the offer, so a seed the consumer deletes from the branch is not offered again |
 | The release changes a seed the consumer never edited | edited by hand, as the Seed changes section says |
 | The release changes a seed the consumer edited | merged by hand: the consumer's version and the new seed are reconciled by the owner |
-| A seed becomes managed core | `friday-lock check` reports `behind`; propagation carries the file when the consumer's copy matches, and refuses with "joined the managed core, and this repository has its own version" when it differs; the owner reconciles that by hand |
+| A seed becomes managed core | `friday-lock check` reports `behind`; propagation carries the file when the consumer's copy matches the release's, or is byte-identical to the copy in the release its lock records; it refuses, naming the file, with "joined the managed core, and this repository has its own version" when the copy was edited or its release cannot be read. The owner then reconciles by hand, in the consumer's own pull request: move own content to a file of its own, replace the file with the release's copy, merge, and run propagation again |
 
 The hand steps that remain are easy to miss. Existing consumers missed added
 seeds this way before propagation offered them

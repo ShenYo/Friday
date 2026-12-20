@@ -28,8 +28,8 @@ overwrite a prior artifact. A handoff is the exception, as
 
 - Do not stage, commit, or force-add scratch artifacts.
 - Cleanup, deletion, or replacement needs the user's explicit authorization,
-  except revising today's own section of a handoff and its `Status` and
-  `Worktree` lines.
+  except revising today's own section of a handoff and the handoff's `Status`,
+  `Tracks` and `Worktree` lines.
 - Promoting an artifact into tracked documentation is a separate scoped
   change: choose its durable location, review its content, and then add it
   deliberately.
@@ -46,7 +46,8 @@ overwrite a prior artifact. A handoff is the exception, as
 > **中文摘要**：handoff 每個 task 一個檔案，放在主 checkout 的 `docs/temp/handoff/<task>.md`；
 > 標頭有 `Status`（`active` 或 `done`）、`Tracks` 與 `Worktree`，每天一個 `## YYYY-MM-DD`
 > section，最新在最上面，每個 section 都是完整的當前狀態；同日改寫、隔日才新增。session 開始時
-> 先讀 `active` 的 handoff；task 完成時改為 `done`，刪除檔案需使用者明確授權。
+> 先讀 `active` 的 handoff；任何 session 發現其 PR 已 merged 或 issue 已 closed 時改為 `done`，
+> 刪除檔案需使用者明確授權。
 
 This applies to every handoff, including when a handoff Skill suggests another
 location, such as an OS temporary directory. The Skill's other requirements
@@ -70,8 +71,12 @@ than duplicating them, and any section it asks for.
 2. **One file per task.** `<task>` is a short name of lowercase letters,
    digits and hyphens that the agent chooses; never a path, and never text
    taken as it came from an issue or a message. A session continuing the task
-   reads the existing file and revises it; it never writes a second one. A new
-   file starts with this header:
+   reads the existing file and revises it; it never starts a second file under
+   another name. Before creating `<task>.md`, check that the name is free in the
+   handoff location and the fallback location: a file of that name that belongs
+   to another task, is `done`, or predates this format means choosing another
+   name. Create the file without overwriting. A new file starts with this
+   header:
 
    ```markdown
    # Handoff: <task>
@@ -93,10 +98,11 @@ than duplicating them, and any section it asks for.
    place, merging what another session added into the current state. Otherwise
    insert a new section before the first existing `## ` date heading, or at the
    end when there is none. Never change an earlier day's section. The header's
-   `Status` and `Worktree` lines are the only text outside today's section
-   that may change.
+   `Status`, `Tracks` and `Worktree` lines are the only text outside today's
+   section that may change.
 4. **Size.** The newest section stays under about 8 KB; detail beyond that
-   goes to the tracked issue or pull request, and the section points there.
+   goes to the tracked issue or pull request, and the section points there. When
+   the handoff tracks none, keep only what the next session needs.
 5. **Picking up.** At the start of a session, list the handoffs in the handoff
    location and in the worktree's own fallback location, and read the newest
    section of each `active` one that concerns the work; go further down only
@@ -105,12 +111,15 @@ than duplicating them, and any section it asks for.
    write under the handoff location, carry over the sections it lacks from the
    other, merging a section both hold for the same date as item 3 merges
    another session's additions.
-6. **Retiring.** The session that finishes the task (its pull request merged
-   or its issue closed) sets `Status: done`. Deleting the file needs the
-   user's explicit authorization.
+6. **Retiring.** Any session that finds a handoff's tracked pull request
+   merged or its issue closed sets `Status: done`; the finishing session does
+   so too, if it sees the merge. Deleting the file needs the user's explicit
+   authorization.
 7. **Older files.** Files and folders under `docs/temp/handoff/` from before
    this format, including per-worktree `<worktree>/handoff.md` folders, stay
-   where they are and are never matched as a task's file.
+   where they are and are never matched as a task's file. An old file may be
+   read as history; a task that continues from one starts its own `<task>.md`
+   from it and never writes to the old file.
 
 ## Optional external workflow trackers
 

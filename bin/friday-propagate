@@ -20,8 +20,10 @@
 # A file that joined the managed core (a former seed, say) is carried over the
 # consumer's copy only when that copy is byte-identical to the payload copy in
 # the release its lock records. An edited copy, or one whose release cannot be
-# read here, is refused with the file named: a copy not proven unmodified is
-# never overwritten.
+# read here, is refused with the file named, and so is a link at the path or a
+# copy Git does not track: a copy not proven unmodified is never overwritten.
+# This is decided again after the pull, since the pull may bring a copy the
+# clone did not hold.
 #
 # Each consumer that is `in sync` or `behind` is also fetched (`git fetch origin
 # main`, which updates its origin/main and FETCH_HEAD), in a --dry-run too, to
@@ -267,6 +269,34 @@ unmodified_blocker() { # <target> <rel>
   if [ -L "$1/$2" ] || ! git -C "$KIT_ROOT" show "$c:payload/$2" 2>/dev/null | cmp -s - "$1/$2"; then
     echo "it differs from that release's copy"
   fi
+}
+# The joined files (`added`) this consumer already holds, judged on what <target>
+# holds now. Fills `carried` with those it may replace: a tracked regular file
+# proven unmodified, and different from the release's copy. Fills `own` with
+# those that stop the run, each with its reason: a link of any kind, a copy Git
+# does not track (untracked, or ignored, so `git add` would leave it out), an
+# edited copy, or one that cannot be proven. A copy equal to the release's is
+# neither: it needs no write. Called before the pull and again after it.
+joined_own() { # <target>
+  local rel why
+  own=""; carried=""
+  for rel in ${added+"${added[@]}"}; do
+    if [ -L "$1/$rel" ]; then own="$own $rel (it is a link)"; continue; fi
+    [ -e "$1/$rel" ] || continue
+    if [ -f "$1/$rel" ] && blob "$rel" | cmp -s - "$1/$rel"; then continue; fi
+    if ! git -C "$1" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1; then
+      own="$own $rel (Git does not track it: it is untracked or ignored)"; continue
+    fi
+    why=$(unmodified_blocker "$1" "$rel")
+    if [ -z "$why" ]; then carried="$carried $rel"; else own="$own $rel ($why)"; fi
+  done
+}
+# What to do by hand with a joined file this consumer holds as its own.
+own_refusal() { # <when>: "" or "after pulling main: "
+  note "REFUSED — $1joined the managed core, and this repository has its own version:$own"
+  note "By hand, in this repository's own pull request: move what is its own in each file to a file of its own"
+  note "(for .agents/model-routing.md, its own rows go in .agents/model-routing.local.md), replace the file"
+  note "with the copy in release $tag, merge, then run friday-propagate again."
 }
 # Back to main, and drop the branch this run made. Nothing was committed to it,
 # and left behind it would refuse the next run as "already exists".
@@ -552,18 +582,10 @@ for target in "$@"; do
   added=()
   while IFS= read -r rel; do [ -n "$rel" ] && added+=("$rel"); done < <(
     printf '%s\n' "$status" | sed -n 's/^  \(.*\) (new in the payload)$/\1/p')
-  own=""; carried=""
-  for rel in ${added+"${added[@]}"}; do
-    if [ -f "$target/$rel" ] && ! blob "$rel" | cmp -s - "$target/$rel"; then
-      if [ -z "$(unmodified_blocker "$target" "$rel")" ]; then carried="$carried $rel"
-      else own="$own $rel$(unmodified_blocker "$target" "$rel" | sed 's/^/ (/;s/$/)/')"; fi
-    fi
-  done
+  joined_own "$target"
   if [ -n "$own" ]; then
-    note "REFUSED — joined the managed core, and this repository has its own version:$own"
-    note "By hand, in this repository's own pull request: move what is its own in each file to a file of its own"
-    note "(for .agents/model-routing.md, its own rows go in .agents/model-routing.local.md), replace the file"
-    note "with the copy in release $tag, merge, then run friday-propagate again. Nothing was touched."
+    own_refusal ""
+    note "Nothing was touched."
     refused=$((refused + 1)); continue
   fi
   [ -z "$carried" ] || note "carrying over an unmodified copy of the release this lock records:$carried"
@@ -639,13 +661,17 @@ for target in "$@"; do
     blob "$rel" | cmp -s - "$target/$rel" || moved_again+=("$rel")
   done
   # What was carried over an older copy was proven unmodified before the pull;
-  # the pull may have brought an edit of it.
-  carried_again=""
-  for rel in ${added+"${added[@]}"}; do
-    if [ -f "$target/$rel" ] && ! blob "$rel" | cmp -s - "$target/$rel" && [ -z "$(unmodified_blocker "$target" "$rel")" ]; then
-      carried_again="$carried_again $rel"
-    fi
-  done
+  # the pull may have brought an edit of it, or a copy of the consumer's own
+  # that the clone did not hold, which the first check never saw.
+  carried_before=$carried
+  joined_own "$target"
+  if [ -n "$own" ]; then
+    own_refusal "after pulling main: "
+    abandon_branch "$target" "$branch"
+    note "Nothing was written; the consumer is back on main with its copy in place."
+    refused=$((refused + 1)); continue
+  fi
+  carried_again=$carried; carried=$carried_before
   if [ "$again_state" != "$want_state" ] || [ "${moved_again[*]:-}" != "${moved[*]:-}" ] || [ "$carried_again" != "$carried" ]; then
     note "REFUSED — after pulling main the consumer reads '${again_state:-unknown}', not what was checked:"
     printf '%s\n' "$again" | sed -n -E '/^(DRIFTED|BEHIND|RETIRED)/,/^$/p' | sed 's/^/    /'
@@ -753,7 +779,9 @@ $changes"
   if [ -z "$from" ]; then
     seed_note="Seed changes: could not be decided, because the starting point could not be found in Friday. Read the Seed changes sections in Friday's docs/changelog/ for every release up to \`$tag\`."
   else
-    touched=$(seeds_touched "$from_ref^{commit}" "refs/tags/$tag^{commit}")
+    # A path that is managed core at this release was a seed once; it is carried
+    # or refused above, never "never overwritten", so it is not listed here.
+    touched=$(seeds_touched "$from_ref^{commit}" "refs/tags/$tag^{commit}" | grep -vxF -f <(printf '%s\n' "${managed[@]}"))
     if [ -z "$touched" ]; then
       seed_note="Seed changes: none. No consumer-owned seed changed between \`$from\` and \`$tag\`; there is nothing to reconcile by hand."
     else
@@ -895,6 +923,17 @@ before anything was copied. A seed or overlay this repository already has is
 never touched — only managed core is ever carried, and a missing seed is
 offered once."
   fi
+  carried_note=""
+  if [ -n "$carried" ]; then
+    carried_note="
+These joined the managed core, and this repository held a copy byte-identical to the one in the release
+its lock recorded. This pull request replaces it with the release's copy:
+
+\`\`\`
+$(printf '%s\n' $carried)
+\`\`\`
+"
+  fi
   # Files Friday stopped managing are left exactly where they are: deleting
   # them is the owner's call, so the pull request names them instead.
   retired_list=$(printf '%s' "$status" | sed -n '/^RETIRED/,/^$/p' | sed '1d;/^$/d;s/^ *//')
@@ -949,6 +988,7 @@ MSG
     --body "Opened by \`friday-propagate\` from Friday release \`$tag\` (commit \`$tree\`, payload last changed in \`$payload_commit\`).
 
 $body_intro
+$carried_note
 $offered_body
 $changes_note
 

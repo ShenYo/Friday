@@ -1152,6 +1152,10 @@ check "unmodified older copy: the lock records the table" \
 git -C "$c" checkout -q "$br"
 check "unmodified older copy: the branch reads in sync" bash -c "bash '$kit/bin/friday-lock' check '$c' | grep -q '^status: in sync'"
 git -C "$c" checkout -q main
+check "unmodified older copy: the body does not list the table as a seed never overwritten" \
+  bash -c "! grep -qF 'Seeds that moved' '$GH_SHIM_LOG/1.args' && ! grep -q 'never overwrites' '$GH_SHIM_LOG/1.args'"
+check "unmodified older copy: the body says the table was replaced over an unmodified copy" \
+  bash -c "grep -qF 'This pull request replaces it with the release' '$GH_SHIM_LOG/1.args' && grep -qF '$table' '$GH_SHIM_LOG/1.args'"
 check "unmodified older copy: the consumer is back on main, table untouched there" \
   bash -c "[ \"\$(git -C '$c' branch --show-current)\" = main ] && ! grep -q 'new models' '$c/$table'"
 
@@ -1182,9 +1186,56 @@ git clone -q "$c.git" "$case_dir/elsewhere"
 printf '| edited on the remote |\n' >> "$case_dir/elsewhere/$table"
 gq -C "$case_dir/elsewhere" commit -qam "docs: edit the table on the remote" && gq -C "$case_dir/elsewhere" push -q origin main
 run "$c"
-check "edited by the pull: refused after the pull" grep -q "after pulling main the consumer reads" "$case_dir/run.log"
+check "edited by the pull: refused after the pull" grep -q "after pulling main" "$case_dir/run.log"
 check "edited by the pull: nothing opened, the remote's edit is kept" \
   bash -c "[ ! -e '$GH_SHIM_LOG/1.args' ] && git -C '$c.git' show main:$table | grep -q 'edited on the remote'"
+
+# 59. After the pull, a joined file is judged again. A clone that is behind may
+#     not hold a file the consumer's origin has gained of its own; the pull brings
+#     it in, and it must not be overwritten.
+own_copy_arrives_by_the_pull() { # <file>: absent from the clone, the consumer's own on origin/main
+  c="$case_dir/c1"
+  git -C "$c" rm -q "$1" && jq --arg f "$1" 'del(.managed_core[$f])' "$c/.friday-lock.json" > "$c/.lock.tmp" && mv "$c/.lock.tmp" "$c/.friday-lock.json"
+  gq -C "$c" commit -qam "chore: this clone does not hold $1" && gq -C "$c" push -q origin main
+  git clone -q "$c.git" "$case_dir/elsewhere"
+  mkdir -p "$case_dir/elsewhere/$(dirname "$1")"; printf 'the consumer own copy\n' > "$case_dir/elsewhere/$1"
+  gq -C "$case_dir/elsewhere" add -A && gq -C "$case_dir/elsewhere" commit -qm "docs: our own $1" && gq -C "$case_dir/elsewhere" push -q origin main
+  run "$c"
+}
+pull_brought_own_copy_kept() { # <file>
+  check "pull brings an own $1: refused after the pull" \
+    refused_saying "after pulling main: joined the managed core, and this repository has its own version: $1"
+  check "pull brings an own $1: nothing opened, back on main, no branch left" nothing_opened "$c"
+  check "pull brings an own $1: the consumer's copy is untouched" \
+    bash -c "[ \"\$(cat '$c/$1')\" = 'the consumer own copy' ] && [ -z \"\$(git -C '$c' status --porcelain)\" ]"
+}
+table_was_a_seed; own_copy_arrives_by_the_pull "$table"; pull_brought_own_copy_kept "$table"
+new_case; new_consumer c1; own_copy_arrives_by_the_pull .github/workflows/secret-scan.yml
+pull_brought_own_copy_kept .github/workflows/secret-scan.yml
+
+# 60. A link at the path, dangling or not, and a copy Git does not track, are
+#     refused with the reason, whatever the bytes behind them are.
+table_was_a_seed
+git -C "$c" mv "$table" "$table.real" && ln -s model-routing.md.real "$c/$table" && git -C "$c" add "$table"
+gq -C "$c" commit -qm "chore: the table is a link" && gq -C "$c" push -q origin main
+run "$c"
+check "link to an unmodified copy: refused, the reason said" refused_saying "$table (it is a link)"
+check "link to an unmodified copy: the link is kept, nothing opened" \
+  bash -c "[ -L '$c/$table' ] && [ ! -e '$GH_SHIM_LOG/1.args' ]"
+table_was_a_seed
+git -C "$c" rm -q "$table" && ln -s nowhere "$c/$table" && git -C "$c" add "$table"
+gq -C "$c" commit -qm "chore: the table is a dangling link" && gq -C "$c" push -q origin main
+run "$c"
+check "dangling link: refused, the reason said" refused_saying "$table (it is a link)"
+check "dangling link: the link is kept, nothing opened" \
+  bash -c "[ -L '$c/$table' ] && [ ! -e '$GH_SHIM_LOG/1.args' ]"
+table_was_a_seed
+git -C "$c" rm -q --cached "$table" && printf '%s\n' "$table" >> "$c/.gitignore"
+gq -C "$c" commit -qam "chore: ignore the table" && gq -C "$c" push -q origin main
+run "$c"
+check "ignored copy: refused, the reason said" refused_saying "$table (Git does not track it"
+check "ignored copy: the copy is kept, nothing opened" \
+  bash -c "[ -f '$c/$table' ] && ! grep -q 'new models' '$c/$table' && [ ! -e '$GH_SHIM_LOG/1.args' ]"
 
 
 echo

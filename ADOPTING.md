@@ -211,6 +211,8 @@ description = "Friday: the lock's sha256 lines, and a hook's deliberately fake t
 paths = ['''^\.friday-lock\.json$''', '''(^|/)\.agents/hooks/check-collaborative-git\.sh$''']
 ```
 
+If your `.gitleaks.toml` uses the older `[allowlist]` table, gitleaks stops with "[allowlist] is deprecated, it cannot be used alongside [[allowlists]]": add those two paths to the `paths` of your `[allowlist]` instead of adding the block.
+
 The managed `secret-scan.yml` scans the whole Git history, so one old leaked or fixture credential keeps it red until it is
 allowlisted. It runs on a push to `main` only (and on pull requests), on `ubuntu-latest`, so it uses Actions minutes in a
 private repository. A project that already runs gitleaks gets a second scan.

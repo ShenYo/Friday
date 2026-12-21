@@ -171,6 +171,8 @@ description = "Friday: the lock's sha256 lines, and a hook's deliberately fake t
 paths = ['''^\.friday-lock\.json$''', '''(^|/)\.agents/hooks/check-collaborative-git\.sh$''']
 ```
 
+如果你的 `.gitleaks.toml` 使用較舊的 `[allowlist]` 表，gitleaks 會停止並顯示 "[allowlist] is deprecated, it cannot be used alongside [[allowlists]]"：請把這兩個路徑加進你的 `[allowlist]` 的 `paths`，而不是加上這個區塊。
+
 managed 的 `secret-scan.yml` 會掃描整個 Git 歷史，所以一個舊的外洩或 fixture 憑證會讓它一直紅，直到被 allowlist。它只在推送到
 `main`（以及 pull request）時執行，用 `ubuntu-latest`，所以在 private repository 會用掉 Actions 分鐘數。已經在跑 gitleaks 的專案會多一次掃描。
 

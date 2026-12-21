@@ -608,8 +608,8 @@ sed 's/^!AGENTS.md$/AGENTS.md/' "$kit/bin/managed-core.txt" > "$kit/bin/mc.new" 
 bump AGENTS.md promoted
 bump "$(m1 1)" first; commit_all "a seed is promoted to managed core"; release v1.1.0
 run "$case_dir/c1"
-check "union: a seed that leaves the list for managed core with its content changed counts" \
-  grep -qxF 'AGENTS.md' "$GH_SHIM_LOG/1.args"
+check "union: a seed that leaves the list for managed core is not listed as a seed never overwritten" \
+  bash -c "! grep -qxF 'AGENTS.md' '$GH_SHIM_LOG/1.args' && ! grep -qF 'Seeds that moved' '$GH_SHIM_LOG/1.args'"
 
 # 29. The changelog is read once, from main at the commit the run started on:
 #     a changelog commit made while the run is going reaches neither body.

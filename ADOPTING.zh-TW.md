@@ -149,6 +149,7 @@ self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/setti
 | `SEED .agents/AGENTS.md` | 你的路由表 | **預期** —— 保留你的；把 Friday 的路由列加進去 |
 | `SEED .agents/protected-paths.conf` | 你的 protected-paths 清單 | **預期** —— 保留你的；缺少時在你加上之前什麼都不受保護（先放一份空的 seed 即可） |
 | `SEED .gitignore` | 你的 | **預期** —— 把 Friday 的條目附加上去 |
+| `SEED .gitleaks.toml` | 你的 gitleaks 設定 | **預期** —— 保留你的，並加上下方的 allowlist 區塊；managed 的 `secret-scan.yml` 會讀它，專案沒有時會失敗（先放一份 seed 的副本即可） |
 | `SEED .claude/settings.json` | 你的 runtime 接線 | **預期** —— 把 Friday 的 handler 加進你的 `hooks` 陣列，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
 | `SEED .codex/hooks.json` | 你的 Codex 接線 | **預期** —— 同上 |
 | `SEED .agents/hooks.json` | 你的 `agy` 接線 | **預期** —— 把 Friday 的 `friday-guards` 群組加進去，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
@@ -160,9 +161,24 @@ self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/setti
 `SEED` 列是 Friday 只負責 seed、之後就交給你的檔案（完整清單見 `bin/managed-core.txt` 中以 `!` 開頭的條目）。它發出的其他東西都是
 managed core，最終必須 byte-identical。已經完全相同的 managed 檔案不是衝突，會顯示為 `IDENTICAL`。
 
+如果你保留自己的 `.gitleaks.toml`，請把下面這個區塊加進去，否則 managed scan 會在 Friday 自己的檔案上失敗，而且因為它讀取
+整個歷史而一直是紅的。lock 在 `secret-scan` 這個名稱旁記錄了 sha256，會被當成 key；
+`.agents/hooks/check-collaborative-git.sh` 為了測試放了刻意偽造的憑證：
+
+```toml
+[[allowlists]]
+description = "Friday: the lock's sha256 lines, and a hook's deliberately fake test credentials"
+paths = ['''^\.friday-lock\.json$''', '''(^|/)\.agents/hooks/check-collaborative-git\.sh$''']
+```
+
+如果你的 `.gitleaks.toml` 使用較舊的 `[allowlist]` 表，gitleaks 會停止並顯示 "[allowlist] is deprecated, it cannot be used alongside [[allowlists]]"：請把這兩個路徑加進你的 `[allowlist]` 的 `paths`，而不是加上這個區塊。
+
+managed 的 `secret-scan.yml` 會掃描整個 Git 歷史，所以一個舊的外洩或 fixture 憑證會讓它一直紅，直到被 allowlist。它只在推送到
+`main`（以及 pull request）時執行，用 `ubuntu-latest`，所以在 private repository 會用掉 Actions 分鐘數。已經在跑 gitleaks 的專案會多一次掃描。
+
 ### 真衝突
 
-CONFLICT 出現在二十個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
+CONFLICT 出現在二十三個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
 請逐檔對照你要採用的 release 調和，並放在一次經審查的 commit 裡：
 
 ```sh

@@ -43,11 +43,14 @@ CLAUDE.md
 .agents/skills/git/commit/SKILL.md
 .agents/skills/git/create-pr/SKILL.md
 .agents/skills/git/github-pr-verify/SKILL.md
+.agents/skills/git/github-pr-verify/agents/openai.yaml
 .agents/skills/git/push/SKILL.md
 .gitignore
+.gitleaks.toml
 .claude/settings.json
 .codex/hooks.json
 .github/workflows/friday-behind.yml
+.github/workflows/secret-scan.yml
 .github/rulesets/main.json'
 links='.claude/hooks/guard-collaborative-git.sh .claude/hooks/guard-protected-paths.sh .codex/hooks/guard-collaborative-git.sh'
 
@@ -863,7 +866,7 @@ touch "$run/fresh/docs/temp/probe/file.md"
 git -C "$run/fresh" check-ignore -v docs/temp/probe/file.md > "$run/ignore.log"
 grep -q 'docs/temp/' "$run/ignore.log"
 # The Skill links setup.sh makes are not payload files; they are asserted below.
-actual=$(cd "$run/fresh" && { printf '%s\n' AGENTS.md CLAUDE.md .gitignore; find .agents .claude .codex .github -path .claude/skills -prune -o \( -type f -o -type l \) -print; })
+actual=$(cd "$run/fresh" && { printf '%s\n' AGENTS.md CLAUDE.md .gitignore .gitleaks.toml; find .agents .claude .codex .github -path .claude/skills -prune -o \( -type f -o -type l \) -print; })
 inventory_check "the installed tree" "$actual"
 printf 'local overlay\n' > "$run/fresh/local.txt"
 printf '# local hook\n' > "$run/fresh/.agents/hooks/local.sh"

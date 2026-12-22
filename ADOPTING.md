@@ -188,6 +188,7 @@ nothing is written. Look only at the path on each `SEED` or `CONFLICT` line.
 | `SEED .agents/AGENTS.md` | your routing table | **expected** — keep yours; add Friday's routing rows to it |
 | `SEED .agents/protected-paths.conf` | your protected-paths list | **expected** — keep yours; if it is missing, nothing is protected until you add one (an empty copy of the seed is enough to start) |
 | `SEED .gitignore` | yours | **expected** — append Friday's entries |
+| `SEED .gitleaks.toml` | your gitleaks configuration | **expected** — keep yours, with the allowlist block below; the managed `secret-scan.yml` reads it, and fails until the project has one (a copy of the seed is enough to start) |
 | `SEED .claude/settings.json` | your runtime wiring | **expected** — add Friday's handler to your `hooks` array, do not replace the file; if it is missing the install's self-check fails until you do |
 | `SEED .codex/hooks.json` | your Codex wiring | **expected** — same |
 | `SEED .agents/hooks.json` | your `agy` wiring | **expected** — add Friday's `friday-guards` group, do not replace the file; if it is missing the install's self-check fails until you do |
@@ -200,9 +201,25 @@ The `SEED` lines are the files Friday seeds and then leaves to you (the full lis
 else it ships is the managed core, which must end up byte-identical. A managed
 file that is already identical is not a conflict; it reads `IDENTICAL`.
 
+If you keep your own `.gitleaks.toml`, add this block to it, or the managed scan fails on Friday's own files and stays red,
+because it reads the whole history. The lock records a sha256 beside the name `secret-scan`, which reads as a key, and
+`.agents/hooks/check-collaborative-git.sh` holds deliberately fake credentials for its tests:
+
+```toml
+[[allowlists]]
+description = "Friday: the lock's sha256 lines, and a hook's deliberately fake test credentials"
+paths = ['''^\.friday-lock\.json$''', '''(^|/)\.agents/hooks/check-collaborative-git\.sh$''']
+```
+
+If your `.gitleaks.toml` uses the older `[allowlist]` table, gitleaks stops with "[allowlist] is deprecated, it cannot be used alongside [[allowlists]]": add those two paths to the `paths` of your `[allowlist]` instead of adding the block.
+
+The managed `secret-scan.yml` scans the whole Git history, so one old leaked or fixture credential keeps it red until it is
+allowlisted. It runs on a push to `main` only (and on pull requests), on `ubuntu-latest`, so it uses Actions minutes in a
+private repository. A project that already runs gitleaks gets a second scan.
+
 ### A real conflict
 
-A CONFLICT on one of the twenty managed-core files means your copy and
+A CONFLICT on one of the twenty-three managed-core files means your copy and
 Friday's have diverged. Reconcile it file by file, in a reviewed commit, against
 the release you are taking:
 

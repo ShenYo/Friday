@@ -608,8 +608,8 @@ sed 's/^!AGENTS.md$/AGENTS.md/' "$kit/bin/managed-core.txt" > "$kit/bin/mc.new" 
 bump AGENTS.md promoted
 bump "$(m1 1)" first; commit_all "a seed is promoted to managed core"; release v1.1.0
 run "$case_dir/c1"
-check "union: a seed that leaves the list for managed core with its content changed counts" \
-  grep -qxF 'AGENTS.md' "$GH_SHIM_LOG/1.args"
+check "union: a seed that leaves the list for managed core is not listed as a seed never overwritten" \
+  bash -c "! grep -qxF 'AGENTS.md' '$GH_SHIM_LOG/1.args' && ! grep -qF 'Seeds that moved' '$GH_SHIM_LOG/1.args'"
 
 # 29. The changelog is read once, from main at the commit the run started on:
 #     a changelog commit made while the run is going reaches neither body.
@@ -785,20 +785,20 @@ check "declined: the lock still lists it as offered" \
 #     or a link. The seeds that are missing are still offered.
 new_case; new_consumer c1; c="$case_dir/c1"
 cp "$kit/payload/AGENTS.md" "$c/AGENTS.md"
-mkdir -p "$c/.agents"; printf 'my own rules\n' > "$c/.agents/model-routing.md"
+mkdir -p "$c/.agents"; printf 'my own rules\n' > "$c/.agents/protected-paths.conf"
 ln -s AGENTS.md "$c/CLAUDE.md"
 gq -C "$c" add -A && gq -C "$c" commit -qm "chore: own seeds" && legacy "$c"
 bump "$(m1 1)" a; release v1.1.0
 run "$c"
 br=chore/sync-managed-core-v1.1.0; body="$GH_SHIM_LOG/1.args"
 check "existing: an identical, an edited and a linked seed are not in the diff" \
-  bash -c "! git -C '$c' diff --name-only main '$br' | grep -qxE 'AGENTS.md|CLAUDE.md|.agents/model-routing.md'"
+  bash -c "! git -C '$c' diff --name-only main '$br' | grep -qxE 'AGENTS.md|CLAUDE.md|.agents/protected-paths.conf'"
 check "existing: the edited seed and the link keep their content" \
-  bash -c "[ \"\$(git -C '$c' show '$br:.agents/model-routing.md')\" = 'my own rules' ] && [ \"\$(git -C '$c' ls-tree '$br' CLAUDE.md | cut -d' ' -f1)\" = 120000 ]"
+  bash -c "[ \"\$(git -C '$c' show '$br:.agents/protected-paths.conf')\" = 'my own rules' ] && [ \"\$(git -C '$c' ls-tree '$br' CLAUDE.md | cut -d' ' -f1)\" = 120000 ]"
 check "existing: a seed that is missing is offered beside them" \
   bash -c "git -C '$c' show '$br:.agents/auto-merge' | cmp -s - '$kit/payload/.agents/auto-merge'"
 check "existing: the body lists the missing seed and not the ones that exist" \
-  bash -c "! grep -qxF '### \`AGENTS.md\`' '$body' && ! grep -qxF '### \`.agents/model-routing.md\`' '$body' && grep -qxF '### \`.agents/auto-merge\`' '$body'"
+  bash -c "! grep -qxF '### \`AGENTS.md\`' '$body' && ! grep -qxF '### \`.agents/protected-paths.conf\`' '$body' && grep -qxF '### \`.agents/auto-merge\`' '$body'"
 
 # 39. A seed the lock lists is not offered, though it is missing; one it does not
 #     list is. The lock is the whole record.
@@ -848,8 +848,8 @@ cat > "$kit/docs/changelog/v1.md" <<'MD'
 - **Action:** act-for `.agents/auto-merge` only.
   A second line of the action.
 - **Check:** chk-for `.agents/auto-merge`.
-- **Capability:** cap-for `.agents/model-routing.md` only.
-- **Action:** act-for `.agents/model-routing.md` only.
+- **Capability:** cap-for `.agents/protected-paths.conf` only.
+- **Action:** act-for `.agents/protected-paths.conf` only.
 - **Capability:** cap-for `.agents/AGENTS.md` only.
 - **Action:** act-for `.agents/AGENTS.md` only.
 - **Capability:** cap-for `AGENTS.md` only.
@@ -860,7 +860,7 @@ run "$c"
 body="$GH_SHIM_LOG/1.args"
 seed_block() { awk -v h="### \`$2\`" '$0 == h { f = 1; next } /^### / { f = 0 } f' "$1"; }
 check "text: a seed gets the Capability and Action that name it, with a continuation line" \
-  bash -c "$(declare -f seed_block); b=\$(seed_block '$body' .agents/auto-merge); printf '%s\n' \"\$b\" | grep -qxF -- '- **Capability:** cap-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qxF -- '- **Action:** act-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qF 'A second line of the action.' && ! printf '%s\n' \"\$b\" | grep -q 'model-routing\|chk-for'"
+  bash -c "$(declare -f seed_block); b=\$(seed_block '$body' .agents/auto-merge); printf '%s\n' \"\$b\" | grep -qxF -- '- **Capability:** cap-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qxF -- '- **Action:** act-for \`.agents/auto-merge\` only.' && printf '%s\n' \"\$b\" | grep -qF 'A second line of the action.' && ! printf '%s\n' \"\$b\" | grep -q 'protected-paths\|chk-for'"
 check "text: a path is matched whole: AGENTS.md does not take .agents/AGENTS.md's items" \
   bash -c "$(declare -f seed_block); b=\$(seed_block '$body' AGENTS.md); printf '%s\n' \"\$b\" | grep -qF 'act-for \`AGENTS.md\` only.' && ! printf '%s\n' \"\$b\" | grep -qF '.agents/'"
 check "text: a seed whose release names it nowhere gets the whole section's items" \
@@ -926,20 +926,20 @@ check "old lock tool: the declined seed is not offered on the next run" \
 
 # 45. A seed is written only as a new file in real directories.
 new_case; new_consumer c1; c="$case_dir/c1"
-printf 'not a directory\n' > "$c/.github"; push_main "$c" "chore: a file named .github"; legacy "$c"
+printf 'not a directory\n' > "$c/.codex"; push_main "$c" "chore: a file named .codex"; legacy "$c"
 bump "$(m1 1)" a; release v1.1.0
 run --dry-run "$c"
 check "parent is a file: --dry-run reports the refusal, not a pull request" \
   bash -c "grep -q 'REFUSED' '$case_dir/run.log' && ! grep -q 'would open' '$case_dir/run.log'"
 run "$c"; rc=$?
-check "parent is a file: refused, naming the path" refused_saying "'.github' is tracked and is not a directory"
+check "parent is a file: refused, naming the path" refused_saying "'.codex' is tracked and is not a directory"
 check "parent is a file: nothing opened, no branch, back on main, tree clean" \
   bash -c "$(declare -f nothing_opened); GH_SHIM_LOG='$GH_SHIM_LOG'; [ $rc != 0 ] && nothing_opened '$c' && [ -z \"\$(git -C '$c' status --porcelain)\" ]"
 new_case; new_consumer c1; c="$case_dir/c1"; mkdir "$case_dir/outside"
-ln -s ../outside "$c/.github"; push_main "$c" "chore: .github points outside"; legacy "$c"
+ln -s ../outside "$c/.codex"; push_main "$c" "chore: .codex points outside"; legacy "$c"
 bump "$(m1 1)" a; release v1.1.0
 run "$c"
-check "parent is a tracked link out of the repository: refused" refused_saying "'.github' is tracked and is not a directory"
+check "parent is a tracked link out of the repository: refused" refused_saying "'.codex' is tracked and is not a directory"
 check "parent is a tracked link: nothing was written outside" bash -c "[ -z \"\$(ls -A '$case_dir/outside')\" ]"
 check "parent is a tracked link: nothing opened, no branch left" nothing_opened "$c"
 new_case; new_consumer c1; c="$case_dir/c1"; mkdir "$case_dir/outside"
@@ -1091,7 +1091,7 @@ bump "$(m1 1)" a; release v1.1.0
 cat > "$c/.git/hooks/post-checkout" <<EOF
 #!/bin/sh
 case "\$(git symbolic-ref --short -q HEAD)" in chore/sync-managed-core-*)
-  [ -e "$case_dir/made" ] || { touch "$case_dir/made"; ln -s "$case_dir/outside" .github; } ;;
+  [ -e "$case_dir/made" ] || { touch "$case_dir/made"; ln -s "$case_dir/outside" .codex; } ;;
 esac
 EOF
 chmod +x "$c/.git/hooks/post-checkout"
@@ -1123,6 +1123,119 @@ chmod +x "$case_dir/gitshim/git"
 PATH="$case_dir/gitshim:$shim:$PATH" bash "$kit/bin/friday-propagate" "$c" > "$case_dir/run.log" 2>&1
 check "origin/main unresolved: refused with a reason, not an empty tail" \
   bash -c "grep -q 'to decide which seeds to offer: origin/main does not resolve' '$case_dir/run.log'"
+
+# 58. A consumer shaped like v1.8.0: the model table was a seed then. Its lock
+#     lists the table in `seeds_offered` and not in `managed_core`, and the
+#     release being carried makes it managed core with new content.
+table=.agents/model-routing.md
+table_was_a_seed() { # a kit whose first release (v1.1.0) holds the table as a seed, a consumer that took it
+  new_case
+  sed -i.orig "s|^$table\$|!$table|" "$kit/bin/managed-core.txt"
+  gq -C "$kit" commit -qam "payload: the model table is a seed"; release v1.1.0
+  new_consumer c1; c="$case_dir/c1"
+  cp -p "$kit/payload/$table" "$c/$table"
+  push_main "$c" "chore: take the model table seed"
+  mv "$kit/bin/managed-core.txt.orig" "$kit/bin/managed-core.txt"
+  printf '\n| new models |\n' >> "$kit/payload/$table"
+  gq -C "$kit" commit -qam "payload: the model table joins the managed core"; release v1.2.0
+}
+table_was_a_seed
+check "v1.8.0 shape: the lock lists the table as offered and not as managed" \
+  bash -c "jq -e --arg f '$table' '(.seeds_offered | index(\$f)) and (.managed_core | has(\$f) | not)' '$c/.friday-lock.json' >/dev/null"
+run "$c"
+br="chore/sync-managed-core-v1.2.0"
+check "unmodified older copy: carried, not refused" bash -c "! grep -q REFUSED '$case_dir/run.log' && [ -e '$GH_SHIM_LOG/1.args' ]"
+check "unmodified older copy: the branch holds the release's table" \
+  bash -c "git -C '$c' show '$br:$table' | cmp -s - '$kit/payload/$table'"
+check "unmodified older copy: the lock records the table" \
+  bash -c "git -C '$c' show '$br:.friday-lock.json' | jq -e --arg f '$table' '.managed_core | has(\$f)' >/dev/null"
+git -C "$c" checkout -q "$br"
+check "unmodified older copy: the branch reads in sync" bash -c "bash '$kit/bin/friday-lock' check '$c' | grep -q '^status: in sync'"
+git -C "$c" checkout -q main
+check "unmodified older copy: the body does not list the table as a seed never overwritten" \
+  bash -c "! grep -qF 'Seeds that moved' '$GH_SHIM_LOG/1.args' && ! grep -q 'never overwrites' '$GH_SHIM_LOG/1.args'"
+check "unmodified older copy: the body says the table was replaced over an unmodified copy" \
+  bash -c "grep -qF 'This pull request replaces it with the release' '$GH_SHIM_LOG/1.args' && grep -qF '$table' '$GH_SHIM_LOG/1.args'"
+check "unmodified older copy: the consumer is back on main, table untouched there" \
+  bash -c "[ \"\$(git -C '$c' branch --show-current)\" = main ] && ! grep -q 'new models' '$c/$table'"
+
+# The same, with the copy edited: refused with the file named, left as it is.
+table_was_a_seed
+printf '| our own row |\n' >> "$c/$table"; push_main "$c" "docs: our own model row"
+run "$c"
+check "edited copy: refused, the file named" refused_saying "joined the managed core, and this repository has its own version: $table"
+check "edited copy: the refusal says what to do by hand" \
+  bash -c "grep -q 'model-routing.local.md' '$case_dir/run.log' && grep -q 'replace the file' '$case_dir/run.log' && grep -q 'run friday-propagate again' '$case_dir/run.log'"
+check "edited copy: the edit is still there" grep -q 'our own row' "$c/$table"
+check "edited copy: nothing opened, no branch left" nothing_opened "$c"
+
+# A lock whose release this checkout cannot read proves nothing about the copy.
+table_was_a_seed
+edit_lock "$c" '.friday.commit = "0000000000000000000000000000000000000000" | .friday.tag = null'
+push_main "$c" "chore: a lock naming a release nobody can read"
+run "$c"
+check "unreadable release: refused, the file named" refused_saying "joined the managed core, and this repository has its own version: $table"
+check "unreadable release: the reason is said" grep -q 'cannot be read here' "$case_dir/run.log"
+check "unreadable release: the table is untouched, nothing opened" \
+  bash -c "! grep -q 'new models' '$c/$table' && [ ! -e '$GH_SHIM_LOG/1.args' ] && [ -z \"\$(git -C '$c' branch --list 'chore/*')\" ]"
+
+# An edit that reaches the consumer's main between the check and the pull is
+# not carried over: the copy was proven unmodified before the pull, not after.
+table_was_a_seed
+git clone -q "$c.git" "$case_dir/elsewhere"
+printf '| edited on the remote |\n' >> "$case_dir/elsewhere/$table"
+gq -C "$case_dir/elsewhere" commit -qam "docs: edit the table on the remote" && gq -C "$case_dir/elsewhere" push -q origin main
+run "$c"
+check "edited by the pull: refused after the pull" grep -q "after pulling main" "$case_dir/run.log"
+check "edited by the pull: nothing opened, the remote's edit is kept" \
+  bash -c "[ ! -e '$GH_SHIM_LOG/1.args' ] && git -C '$c.git' show main:$table | grep -q 'edited on the remote'"
+
+# 59. After the pull, a joined file is judged again. A clone that is behind may
+#     not hold a file the consumer's origin has gained of its own; the pull brings
+#     it in, and it must not be overwritten.
+own_copy_arrives_by_the_pull() { # <file>: absent from the clone, the consumer's own on origin/main
+  c="$case_dir/c1"
+  git -C "$c" rm -q "$1" && jq --arg f "$1" 'del(.managed_core[$f])' "$c/.friday-lock.json" > "$c/.lock.tmp" && mv "$c/.lock.tmp" "$c/.friday-lock.json"
+  gq -C "$c" commit -qam "chore: this clone does not hold $1" && gq -C "$c" push -q origin main
+  git clone -q "$c.git" "$case_dir/elsewhere"
+  mkdir -p "$case_dir/elsewhere/$(dirname "$1")"; printf 'the consumer own copy\n' > "$case_dir/elsewhere/$1"
+  gq -C "$case_dir/elsewhere" add -A && gq -C "$case_dir/elsewhere" commit -qm "docs: our own $1" && gq -C "$case_dir/elsewhere" push -q origin main
+  run "$c"
+}
+pull_brought_own_copy_kept() { # <file>
+  check "pull brings an own $1: refused after the pull" \
+    refused_saying "after pulling main: joined the managed core, and this repository has its own version: $1"
+  check "pull brings an own $1: nothing opened, back on main, no branch left" nothing_opened "$c"
+  check "pull brings an own $1: the consumer's copy is untouched" \
+    bash -c "[ \"\$(cat '$c/$1')\" = 'the consumer own copy' ] && [ -z \"\$(git -C '$c' status --porcelain)\" ]"
+}
+table_was_a_seed; own_copy_arrives_by_the_pull "$table"; pull_brought_own_copy_kept "$table"
+new_case; new_consumer c1; own_copy_arrives_by_the_pull .github/workflows/secret-scan.yml
+pull_brought_own_copy_kept .github/workflows/secret-scan.yml
+
+# 60. A link at the path, dangling or not, and a copy Git does not track, are
+#     refused with the reason, whatever the bytes behind them are.
+table_was_a_seed
+git -C "$c" mv "$table" "$table.real" && ln -s model-routing.md.real "$c/$table" && git -C "$c" add "$table"
+gq -C "$c" commit -qm "chore: the table is a link" && gq -C "$c" push -q origin main
+run "$c"
+check "link to an unmodified copy: refused, the reason said" refused_saying "$table (it is a link)"
+check "link to an unmodified copy: the link is kept, nothing opened" \
+  bash -c "[ -L '$c/$table' ] && [ ! -e '$GH_SHIM_LOG/1.args' ]"
+table_was_a_seed
+git -C "$c" rm -q "$table" && ln -s nowhere "$c/$table" && git -C "$c" add "$table"
+gq -C "$c" commit -qm "chore: the table is a dangling link" && gq -C "$c" push -q origin main
+run "$c"
+check "dangling link: refused, the reason said" refused_saying "$table (it is a link)"
+check "dangling link: the link is kept, nothing opened" \
+  bash -c "[ -L '$c/$table' ] && [ ! -e '$GH_SHIM_LOG/1.args' ]"
+table_was_a_seed
+git -C "$c" rm -q --cached "$table" && printf '%s\n' "$table" >> "$c/.gitignore"
+gq -C "$c" commit -qam "chore: ignore the table" && gq -C "$c" push -q origin main
+run "$c"
+check "ignored copy: refused, the reason said" refused_saying "$table (Git does not track it"
+check "ignored copy: the copy is kept, nothing opened" \
+  bash -c "[ -f '$c/$table' ] && ! grep -q 'new models' '$c/$table' && [ ! -e '$GH_SHIM_LOG/1.args' ]"
 
 
 echo

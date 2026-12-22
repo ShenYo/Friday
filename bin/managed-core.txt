@@ -11,6 +11,7 @@
 .agents/docs/git-guideline/git-commit.md
 .agents/docs/git-guideline/pr-evidence.md
 .agents/docs/git-guideline/safety-boundary.md
+.agents/model-routing.md
 .agents/bin/setup.sh
 .agents/bin/check-auto-merge
 .agents/hooks/check-collaborative-git.sh
@@ -23,7 +24,9 @@
 .agents/skills/git/commit/SKILL.md
 .agents/skills/git/create-pr/SKILL.md
 .agents/skills/git/github-pr-verify/SKILL.md
+.agents/skills/git/github-pr-verify/agents/openai.yaml
 .agents/skills/git/push/SKILL.md
+.github/workflows/secret-scan.yml
 
 # --- consumer-owned ---
 # Seeds and runtime integration. The consumer owns these; they are reconciled
@@ -31,10 +34,10 @@
 !AGENTS.md
 !CLAUDE.md
 !.agents/AGENTS.md
-!.agents/model-routing.md
 !.agents/protected-paths.conf
 !.agents/auto-merge
 !.gitignore
+!.gitleaks.toml
 !.claude/settings.json
 !.codex/hooks.json
 !.agents/hooks.json

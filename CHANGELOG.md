@@ -53,7 +53,8 @@ with text on its first line (a field may continue on indented lines), written in
 - **Check:** the command that proves it, and what it prints when it is done.
 ```
 
-An **Action** that opens with the word `Required` marks a seed a consumer must not decline. Where
+An **Action** whose first word is `Required` or `required`, unformatted (no bold or code marks),
+marks a seed a consumer must not decline. Where
 `friday-propagate` offers a seed and quotes such an Action under it, the pull request says
 "Required: do not decline it" in place of how to decline it. Write it only when the consumer must
 keep the file. It quotes the groups that name the seed's path (a group runs from one **Capability**

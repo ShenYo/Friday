@@ -624,6 +624,17 @@ check "promoted only: the release's Seed changes section is quoted" \
 check "promoted only: the body does not say none changed, and lists no seed" \
   bash -c "grep -q '^Seed changes: the only seeds this range changed have since joined the managed core' '$body' && ! grep -q '^Seed changes: none' '$body' && ! grep -qF 'Seeds that moved' '$body'"
 
+# 28c. One changed seed was promoted and another is still a seed: only the
+#      remaining one is listed (#129).
+new_case; new_consumer c1
+sed 's/^!AGENTS.md$/AGENTS.md/' "$kit/bin/managed-core.txt" > "$kit/bin/mc.new" && mv "$kit/bin/mc.new" "$kit/bin/managed-core.txt"
+bump AGENTS.md promoted; bump CLAUDE.md seedchange
+seed_entry v1.1.0 mixed; commit_all "one seed promoted, one changed"; release v1.1.0
+run "$case_dir/c1"
+moved_seeds() { awk '/Seeds that moved:$/ { s = 1; next } s && /^```$/ { if (f) exit; f = 1; next } f' "$1"; }
+check "promoted and changed: Seeds that moved lists the remaining seed and not the promoted one" \
+  [ "$(moved_seeds "$GH_SHIM_LOG/1.args")" = CLAUDE.md ]
+
 # 29. The changelog is read once, from main at the commit the run started on:
 #     a changelog commit made while the run is going reaches neither body.
 new_case; new_consumer c1; new_consumer c2
@@ -901,7 +912,11 @@ cat > "$kit/docs/changelog/v1.md" <<'MD'
 - **Capability:** cap-for `AGENTS.md`.
 - **Action:** copy it if you want it; nothing about it is required.
 - **Capability:** cap-for `CLAUDE.md`.
-- **Action:** Requirements: none.
+- **Action:** Requiredness: none.
+- **Capability:** cap-for `.codex/hooks.json`.
+- **Action:** Required-by is a header name here.
+- **Capability:** cap-for `.github/rulesets/main.json`.
+- **Action:** copy it if you want it.
 MD
 gq -C "$kit" add -A; gq -C "$kit" commit -qm "docs: changelog"
 run "$c"
@@ -921,6 +936,11 @@ check "required: the word further on in the Action marks nothing" \
   bash -c "$says_q AGENTS.md '$decline_line' '$required_line'"
 check "required: a longer word marks nothing" \
   bash -c "$says_q CLAUDE.md '$decline_line' '$required_line'"
+check "required: nor does a hyphenated one" \
+  bash -c "$says_q .codex/hooks.json '$decline_line' '$required_line'"
+# Seeds are offered in managed-core.txt order: this one comes after required ones.
+check "required: an optional seed offered after a required one still says how to decline" \
+  bash -c "$says_q .github/rulesets/main.json '$decline_line' '$required_line'"
 check "required: a seed quoted the whole section, Required Actions included, is not told how to decline" \
   bash -c "$says_q .gitleaks.toml '$required_line' '$decline_line'"
 

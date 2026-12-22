@@ -39,7 +39,7 @@ the lock records the offer, so it is not offered again. A seed whose release mar
 says not to decline it instead ([the mark](../CHANGELOG.md#seed-changes)). A lock from before the field gets every
 missing seed offered once, and so does a fresh `--managed-only` install, which records none
 (`seeds_offered: []`); over an existing lock it keeps the seeds that lock already lists. Delete
-from the branch any it does not want. `--dry-run` and
+from the branch any it does not want, unless the body marks it required. `--dry-run` and
 `--status` list what would be offered.
 
 To decide that, a run and a `--dry-run` fetch each consumer's `origin main` (updating its

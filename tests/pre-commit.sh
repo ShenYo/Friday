@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# The shipped pre-commit hook refuses a newly added file whose name normally
+# holds credentials, and refuses the commit when it cannot read the staged names
+# (#147). The hook is run directly in scratch repositories.
+# CI passes an output directory as $1, which this test does not use. The scratch
+# repositories stay in the temporary directory.
+set -euo pipefail
+root=$(cd "$(dirname "$BASH_SOURCE")/.." && pwd)
+hook=$root/payload/.agents/githooks/pre-commit
+work=$(mktemp -d)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+failures=0
+
+new_repo() { # <name>; leaves the shell in an empty repository
+  cd "$work"
+  git init -q "$1"
+  cd "$1"
+  git config user.name t
+  git config user.email t@example.invalid
+  git config commit.gpgsign false
+}
+commit_all() { git add -A; git commit -qm base; }
+run() { # [command prefix...]; sets out and code
+  set +e
+  out=$("$@" "$hook" 2>&1)
+  code=$?
+  set -e
+}
+expect() { # <name> <exit> <output substring> [command prefix...]
+  local name=$1 want=$2 text=$3
+  shift 3
+  run "$@"
+  if [ "$code" -ne "$want" ] || [[ $out != *"$text"* ]]; then
+    echo "FAIL: $name (exit $code, wanted $want and '$text'): $out"
+    failures=$((failures + 1))
+  else
+    echo "ok: $name"
+  fi
+}
+status_is() { # <letter>; the staged change must reach the branch a case names
+  local got
+  got=$(git diff --cached --name-status --diff-filter=ACR)
+  [[ $got == "$1"* ]] \
+    || { echo "FAIL: wanted a staged $1 entry, got '$got'"; failures=$((failures + 1)); }
+}
+kind="is the kind that normally holds credentials"
+
+new_repo first
+: > readme
+git add readme
+expect "the first commit of a repository passes" 0 ""
+: > .env
+git add .env
+expect "a .env in the first commit is refused" 1 "'.env' $kind"
+
+new_repo added
+: > readme
+commit_all
+: > notes
+git add notes
+expect "an ordinary new file passes" 0 ""
+: > '[k].pem'
+git add '[k].pem'
+: > "$(printf 'A\tk.pem')"
+expect "a staged name is not expanded as a glob" 1 "'[k].pem' $kind"
+
+for name in '憑證.pem' 'é/.env' "$(printf 'a\tb/.env')" 'quo"te.key' 'back\slash.p12'; do
+  repo=$((${repo:-0} + 1))
+  new_repo "quoted$repo"
+  case "$name" in */*) mkdir "${name%/*}" ;; esac
+  : > "$name"
+  git add -A
+  expect "a name Git would quote is refused: $name" 1 "$kind"
+done
+cd "$work/quoted1"
+expect "a non-ASCII name is shown as it is" 1 "'憑證.pem' $kind"
+new_repo quoted-pass
+: > '說明.txt'
+: > "$(printf 'a\tb')"
+git add -A
+expect "an ordinary name Git would quote passes" 0 ""
+
+new_repo renamed
+echo notes > notes.txt
+commit_all
+git mv notes.txt .env
+status_is R
+expect "a rename to .env is refused" 1 "'.env' $kind"
+
+new_repo copied
+git config diff.renames copies
+printf 'a\nb\nc\n' > notes.txt
+commit_all
+cp notes.txt .env
+echo d >> notes.txt
+git add -A
+status_is C
+expect "a copy to .env is refused" 1 "'.env' $kind"
+
+new_repo tracked
+echo one > .env
+commit_all
+echo two > .env
+git add .env
+expect "an edit to a tracked .env passes" 0 ""
+
+new_repo deletions
+: > readme
+: > .env
+commit_all
+git rm -q .env
+expect "a commit with only deletions passes" 0 ""
+
+new_repo many
+: > readme
+commit_all
+i=0
+while [ "$i" -lt 5000 ]; do i=$((i + 1)); : > "file$i"; done
+git add -A
+expect "5,000 new files pass" 0 ""
+mkdir zz
+: > zz/.env
+git add zz/.env
+expect "a .env after 5,000 new files is refused" 1 "'zz/.env' $kind"
+
+new_repo unreadable
+: > readme
+commit_all
+: > .env
+git add .env
+# A git that fails for the name list only. BASH_ENV, because the hook puts the
+# system directories ahead of PATH.
+cat > "$work/failing-git" <<'EOF'
+git() {
+  case " $* " in
+    *" --name-status "*) return 128 ;;
+  esac
+  command git "$@"
+}
+EOF
+expect "a failing git diff refuses the commit" 1 "unable to read the staged file names" \
+  env BASH_ENV="$work/failing-git"
+
+no_fd='(version 1)(allow default)(deny file-read* (subpath "/dev/fd"))'
+if ! command -v sandbox-exec >/dev/null 2>&1; then
+  echo "SKIP: no sandbox-exec here; the case that denies /dev/fd did not run"
+elif sandbox-exec -p "$no_fd" /bin/bash -c 'read -r x < <(echo x)' 2>/dev/null; then
+  echo "FAIL: the sandbox does not deny /dev/fd, so the case would prove nothing"
+  failures=$((failures + 1))
+else
+  expect "without /dev/fd a staged .env is still refused" 1 "'.env' $kind" \
+    sandbox-exec -p "$no_fd"
+fi
+
+# The rule table is a heredoc, for which bash 3.2 needs a temporary file.
+new_repo rules
+printf 'password = "%s%s"\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up
+git add settings
+expect "a staged secret is refused" 1 "look like they carry a secret"
+no_temp='(version 1)(allow default)(deny file-write* (subpath "/private/tmp") (subpath "/private/var"))'
+if ! command -v sandbox-exec >/dev/null 2>&1; then
+  echo "SKIP: no sandbox-exec here; the case without a temporary file did not run"
+else
+  expect "without a temporary file a staged secret is still refused" 1 "COMMIT REFUSED" \
+    env TMPDIR=/private/tmp sandbox-exec -p "$no_temp"
+fi
+
+[ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
+echo "all passed"

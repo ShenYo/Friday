@@ -153,7 +153,9 @@ where_of() {
 }
 
 findings=""
+rules_read=""
 while IFS="	" read -r label pattern; do
+  rules_read=1
   [ -n "${label:-}" ] || continue
   [ -n "${pattern:-}" ] || continue
   # -i throughout: API_KEY, AWS_SECRET_ACCESS_KEY and DATABASE_PASSWORD are the
@@ -209,6 +211,9 @@ JSON Web Token	(^|[^A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-
 assigned secret literal	(password|passwd|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[A-Za-z0-9_]*[ "']{0,3}[:=][ "']{0,3}[A-Za-z0-9/+=._-]{20,}
 credentials in a URL	[a-zA-Z][a-zA-Z0-9+.-]*://[^[:space:]:@/]+:[^[:space:]@/]+@[^[:space:]/]+
 RULES
+# bash 3.2 writes a temporary file for a heredoc. Where it cannot, the loop
+# never runs and no rule applies.
+[ -n "$rules_read" ] || refuse "unable to read the secret rules (failing closed)"
 
 if [ -n "$findings" ]; then
   echo "COMMIT REFUSED: staged changes look like they carry a secret." >&2
@@ -233,14 +238,23 @@ fi
 # credential-shaped name is caught: `git mv notes.txt .env` reports R, which a
 # filter of A alone missed entirely. For R and C the destination is the name
 # that matters.
-while IFS=$'\t' read -r status first second; do
-  [ -n "${status:-}" ] || continue
-  case "$status" in
-    R*|C*) f=${second:-} ;;
-    A*)    f=${first:-} ;;
-    *)     continue ;;
+names=$(git -c core.quotePath=false diff --cached --name-status --diff-filter=ACR 2>/dev/null) \
+  || refuse "unable to read the staged file names (failing closed)"
+# Split the list in this shell. A process substitution or a here-string that
+# cannot be opened reads as an empty list, and refuse in a pipe's loop would exit
+# only that subshell. Git quotes a name holding a tab, a newline, a quote or a
+# backslash, so each line is one entry and its last field is the path; the quotes
+# are taken off, or `*.pem` would not match. core.quotePath=false keeps a
+# non-ASCII name out of quotes.
+set -f
+IFS=$'\n'
+for line in $names; do
+  case "$line" in
+    A*|R*|C*) f=${line##*$'\t'} ;;
+    *)        continue ;;
   esac
-  [ -n "$f" ] || continue
+  f=${f#\"}
+  f=${f%\"}
   case "$f" in
     .env|.env.*|*/.env|*/.env.*|.envrc|*/.envrc|.netrc|*/.netrc|.npmrc|*/.npmrc\
     |*.pem|*.key|*.p12|*.pfx|*.crt|*.ovpn|*id_rsa|*id_ed25519|*.keystore|*.jks\
@@ -248,6 +262,6 @@ while IFS=$'\t' read -r status first second; do
       refuse "staged file '$f' is the kind that normally holds credentials. Add it to .gitignore, or confirm it carries none and is meant to be tracked."
       ;;
   esac
-done < <(git diff --cached --name-status --diff-filter=ACR 2>/dev/null || true)
+done
 
 exit 0

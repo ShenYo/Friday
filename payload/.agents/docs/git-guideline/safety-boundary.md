@@ -4,7 +4,8 @@
 > 授權；真正的門檻是三件事：破壞性／不可回復的操作永久禁止、需要人工審核的
 > 操作（PR merge、直接推 default branch）一律交回使用者（auto-merge 只在
 > `check-auto-merge` 通過且 fresh agent review 無未解 finding 時由 agent 開啟）、以及每個
-> commit/push/PR 都必須有清楚且**不混雜**的 context。commit/push 前必須檢查
+> commit/push/PR 都必須有清楚且**不混雜**的 context。agent 開啟的 PR 先開成 draft，
+> 待 review 與檢查完成或需要 owner 決定時才轉為 ready。commit/push 前必須檢查
 > 有無敏感資訊。
 
 This boundary applies to every agent and tool in this repository. It prevents
@@ -20,7 +21,8 @@ Ordinary version control is part of doing the work, not a separate permission.
   work is complete, without asking first.
 - **Pushing a non-default branch is at the agent's discretion.** Push when the
   branch is in a state someone else could usefully read.
-- Opening a pull request is at the agent's discretion.
+- Opening a pull request is at the agent's discretion — open it as a draft under
+  [Draft-first pull requests](#draft-first-pull-requests).
 - The gate is the three sections below: traceability, human-review checkpoints,
   and the permanent prohibitions. An operation that clears all three needs no
   further permission.
@@ -155,6 +157,55 @@ that did not author or direct the change under review may approve. Note the
 limit: this row is enforced by instruction, not by the runtime guard, because
 the guard sees a command and cannot tell an author from an independent
 reviewer. See the verification limits below.
+
+## Draft-first pull requests
+
+A non-draft pull request tells the owner that review is done and CI passed, or
+that their decision is needed.
+
+1. **Open as a draft.** An agent opens every pull request as a draft
+   (`gh pr create --draft`). Where the repository's plan does not support draft
+   pull requests (such as a private repository on GitHub Free, where draft pull
+   requests are limited to public repositories), open a normal pull request
+   with `--label draft` (creating the label first if it does not exist:
+   `gh label create draft -R <owner>/<repo> --color BFD4F2 --description "Agent PR not ready for review"`).
+   Under that fallback, "mark ready" below runs
+   `gh pr edit <n> -R <owner>/<repo> --remove-label draft`, and "stay in /
+   return to draft" keeps the label or adds it back
+   (`gh pr edit <n> -R <owner>/<repo> --add-label draft`) instead of running
+   `gh pr ready --undo`.
+2. **Review while it is a draft.** Fresh-agent review, replies, fixes, and
+   automated review threads run while the pull request stays a draft.
+3. **Before marking ready, lock the head.** Record the reviewed `head` SHA, wait
+   for every check on it to finish, and re-read the PR's remote `head` before
+   marking ready; if it moved, stay in draft and re-verify the new head. If
+   `gh pr ready`, `gh pr ready --undo`, or the fallback label edit fails, read
+   back `gh pr view <n> -R <owner>/<repo> --json isDraft,labels` and confirm the
+   draft/label state before deciding what happened.
+4. **Mark ready, wait, then pick the end state.** Unless a check already failed
+   on the locked `head` (go straight to the first branch), mark ready
+   (`gh pr ready <n> -R <owner>/<repo>`) and wait for the checks and review bots
+   that marking ready triggers (workflows on `ready_for_review`, bots that skip
+   drafts) to finish. Then take the first branch that fits:
+   - **A check failed** (on the draft or after marking ready; this wins over an
+     owner decision): keep the pull request a draft, or return it to draft
+     (`gh pr ready <n> --undo -R <owner>/<repo>`) if it is already ready, and
+     tell the owner, who decides (fix, re-run, or record a known-flaky check in
+     the repository's docs).
+   - **Owner must decide something, or a required check is still skipped:** post
+     the closing comment naming what needs a decision, any skipped required
+     check under "Not verified", and the verified head SHA; do not arm
+     auto-merge; tell the owner.
+   - **Consensus and every required check passed** (a skipped required check
+     never counts as a pass): re-list unresolved review threads and re-read
+     `head`. If a post-ready bot raised a finding, a thread is unresolved, or
+     `head` moved, do not post the closing comment or arm: return to draft to
+     fix and re-review, or hand to the owner without arming. Otherwise post the
+     closing comment with the verified head SHA, arm auto-merge only where
+     [Arming auto-merge](#arming-auto-merge) allows it, and tell the owner.
+5. **Disarm on interruption.** If auto-merge is armed and then a new finding
+   appears, `head` moves, a check fails, or the review loop is abandoned,
+   disarm it (`gh pr merge <n> --disable-auto -R <owner>/<repo>`).
 
 ## Permanent agent-prohibited operations
 

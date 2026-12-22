@@ -6,7 +6,7 @@
 > annotated tag 的訊息就是該條目，GitHub Release 由 tag 建立，文字相同。PATCH 一行即可；MINOR 與 MAJOR
 > 要寫改了什麼、為什麼、consumer 必須做什麼。release 若改了 seed（consumer 自有的檔案），條目必須有固定格式的
 > `### Seed changes` 段落（四個欄位：Capability、Who is affected、Action、Check），由 `bin/friday-seed-check` 檢查，
-> `friday-propagate` 也會把它帶進 pull request 內文。
+> `friday-propagate` 也會把它帶進 pull request 內文。`Required` 標記若會落到錯的 seed，`friday-seed-check` 也會擋下。
 
 Friday's release notes are kept one file per major version, so no single file grows
 too long to read. This page holds the rules and links to each file.
@@ -61,6 +61,9 @@ keep the file. It quotes the groups that name the seed's path (a group runs from
 to the next), or the whole section when none does, so name each seed by its path, and keep a
 required seed's group apart from an optional one's. The offer quotes the entry of the release that
 *added* the seed, so a seed that a later release makes required is marked by correcting that entry.
+`bin/friday-seed-check` refuses a mark that would reach the wrong seed (below). It takes a seed that
+a required group names in its **Capability** or **Action** as meant to be required, and cannot tell
+whether that is right.
 
 One section covers every seed the release changed. The v1.2.0 entry in
 [`docs/changelog/v1.md`](./docs/changelog/v1.md) is the worked example. A released entry may gain,
@@ -75,9 +78,15 @@ Two tools hold to that rule:
   position of the section are convention, not checked. The range is read from Git, not from the
   entry, and the seeds are the `!` entries of `bin/managed-core.txt` at either end of it, so a
   seed dropped from the list or promoted to managed core with a content change still counts. The
-  previous release is the highest release tag that is an ancestor. It asks nothing of a release
+  previous release is the highest release tag that is an ancestor. It asks no section of a release
   before v1.2.0 (a repository without a v1.2.0 tag has every release checked), and CI runs it on
   every pull request.
+- It also reads the `Required` marks as `friday-propagate` does, for every seed that can still be
+  offered and at every release, and fails when: an offer would say "do not decline it" and no group
+  that opens an **Action** with `Required` names the seed in its **Capability** or **Action** (no
+  group names it, or it is only mentioned elsewhere, such as in a **Check**); such a group of a later
+  entry names a seed whose offer does not say so; or a section with such an **Action** names in no
+  group a seed that its range changed.
 - `bin/friday-propagate` puts the section of every release in the consumer's range into the pull
   request body when the range from the consumer's recorded release (or commit) to the one it
   carries changes a seed, and says in one line that none did otherwise. It names a release in the

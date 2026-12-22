@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fail when a release that changed a consumer-owned seed has no "Seed changes"
-# section in its changelog entry.
+# section in its changelog entry, or when a "Required" mark there would reach
+# the wrong seed.
 #
 #   bin/friday-seed-check
 #
@@ -25,6 +26,18 @@
 # "### Seed changes" section with the four fields (Capability, Who is
 # affected, Action, Check), each with text on its line. Releases before FLOOR
 # are not asked for anything. The entry is read from the working tree.
+#
+# friday-propagate offers a seed a consumer lacks with the section of the
+# release that added it, and says "do not decline it" when an Action it quotes
+# there opens with "Required". So, read the way it reads them, for the seeds of
+# HEAD and at every release, FLOOR or not:
+#
+#   - an offer says so only when a group with such an Action names the seed in
+#     its Capability or Action;
+#   - a seed that the Capability or Action of such a group names in a later
+#     entry has an offer that says so;
+#   - a section with such an Action names, in some group, every seed its range
+#     changed.
 #
 # Needs the release tags, so a shallow clone is refused: in CI, check out with
 # fetch-depth: 0. It reads every local release tag and never asks a remote, so
@@ -80,6 +93,49 @@ touched() {
   g diff --name-only "$1" "$2" -- "${paths[@]}"
 }
 
+# The Capability and Action items, as an offer prints them, of the groups that
+# name <path> (of every group when it is empty), from a section on stdin without
+# its heading. The awk program is seed_offer_text's in bin/friday-propagate,
+# and tests/friday-seed-check.sh holds the two together.
+offer_items() {
+  awk -v p="$1" '
+      # The path as a whole token: `AGENTS.md` is not named by `.agents/AGENTS.md`.
+      function names(s,    o, i) {
+        s = " " s " "
+        for (o = 1; (i = index(substr(s, o), p)); o = i + 1) {
+          i += o - 1
+          if (substr(s, i - 1, 1) ~ /[` \t\n]/ && substr(s, i + length(p), 1) ~ /[` \t\n]/) return 1
+        }
+        return 0
+      }
+      function flush() { if (g != "" && (p == "" || names(g))) printf "%s", out; g = ""; out = "" }
+      /^- \*\*Capability:\*\*/ { flush() }
+      { g = g $0 "\n" }
+      /^- \*\*(Capability|Action):\*\*/ { keep = 1; out = out $0 "\n"; next }
+      /^- \*\*/ { keep = 0; next }
+      keep && /^[ \t]+[^ \t]/ { out = out $0 "\n" }
+      END { flush() }'
+}
+says_required() { grep -Eq '^- \*\*Action:\*\*[[:space:]]*[Rr]equired([^[:alnum:]_-]|$)' <<< "$1"; }
+# What the offer of <path> quotes from <section>: its groups, or else all.
+offer_quote() { # <section> <path>
+  local out
+  out=$(offer_items "$2" <<< "$1")
+  [ -n "$out" ] || out=$(offer_items "" <<< "$1")
+  printf '%s' "$out"
+}
+# Does a group of <section> that opens an Action with "Required" name <path> in
+# its Capability or Action?
+names_required() { says_required "$1" && [ -n "$(offer_items "$2" <<< "$1")" ]; }
+marks() { # <section> <path>
+  local group="" line
+  while IFS= read -r line; do
+    case "$line" in '- **Capability:**'*) ! names_required "$group" "$2" || return 0; group="" ;; esac
+    group="$group$line"$'\n'
+  done <<< "$(offer_items "" <<< "$1")"
+  names_required "$group" "$2"
+}
+
 failures=0
 # verify <label> <entry-name> <seeds-touched>
 verify() {
@@ -128,6 +184,20 @@ for t in $tags; do
   verify "$t" "$t" "$files"
 done
 
+# The pending entry: the top `## ` section of the newest major's file, by number.
+# Not parsed from ls: a path may hold a space.
+newest=""; maxn=-1
+for f in "$KIT_ROOT"/docs/changelog/v[0-9]*.md; do
+  [ -f "$f" ] || continue
+  b=${f##*/v}; b=${b%.md}
+  case "$b" in *[!0-9]*) continue ;; esac
+  if [ "$b" -gt "$maxn" ]; then maxn=$b; newest=$f; fi
+done
+top=""
+[ -n "$newest" ] && top=$(awk '/^## / { print $2; exit }' "$newest")
+pending=$top
+[ "$top" = Unreleased ] || ! g rev-parse -q --verify "refs/tags/$top" >/dev/null || pending=""
+
 last=$(prev_release HEAD)
 if [ -z "$last" ]; then
   echo "skip pending: no release tag is reachable from HEAD"
@@ -135,28 +205,76 @@ else
   files=$(touched "refs/tags/$last^{commit}" HEAD)
   if [ -z "$files" ]; then
     echo "ok   pending: no seed changed since $last"
+  elif [ -z "$top" ]; then
+    echo "FAIL pending: changed a seed since $last but there is no changelog entry to hold the Seed changes section"
+    failures=$((failures + 1))
+  elif [ -z "$pending" ]; then
+    echo "FAIL pending: changed a seed since $last, but the top changelog entry ($top) is already released: add '## Unreleased' with a Seed changes section"
+    failures=$((failures + 1))
   else
-    # The newest major's file, by number. Not parsed from ls: a path may hold a space.
-    newest=""; maxn=-1
-    for f in "$KIT_ROOT"/docs/changelog/v[0-9]*.md; do
-      [ -f "$f" ] || continue
-      b=${f##*/v}; b=${b%.md}
-      case "$b" in *[!0-9]*) continue ;; esac
-      if [ "$b" -gt "$maxn" ]; then maxn=$b; newest=$f; fi
-    done
-    top=""
-    [ -n "$newest" ] && top=$(awk '/^## / { print $2; exit }' "$newest")
-    if [ -z "$top" ]; then
-      echo "FAIL pending: changed a seed since $last but there is no changelog entry to hold the Seed changes section"
-      failures=$((failures + 1))
-    elif [ "$top" != Unreleased ] && g rev-parse -q --verify "refs/tags/$top" >/dev/null; then
-      echo "FAIL pending: changed a seed since $last, but the top changelog entry ($top) is already released: add '## Unreleased' with a Seed changes section"
-      failures=$((failures + 1))
-    else
-      verify "pending" "$top" "$files"
-    fi
+    verify "pending" "$pending" "$files"
   fi
 fi
+
+# The "Required" marks. Only a seed of HEAD can still be offered.
+changelog=$(changelog_text)
+section_body() { printf '%s\n' "$changelog" | seed_section "$1" | sed 1d; }
+current=$(seed_paths HEAD | sed 's#^payload/##')
+releases=$(g tag -l 'v[0-9]*' --merged HEAD --sort=v:refname 2>/dev/null | grep -E "$RELEASE_RE")
+marked_before=$failures
+
+# The entry an offer of <path> quotes: of the first release that holds the file,
+# or the pending one when no release does yet.
+added_in() {
+  local r
+  for r in $releases; do
+    ! g cat-file -e "refs/tags/$r^{commit}:payload/$1" 2>/dev/null || { echo "$r"; return; }
+  done
+  ! g cat-file -e "HEAD:payload/$1" 2>/dev/null || echo "$pending"
+}
+
+while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  added=$(added_in "$rel")
+  [ -n "$added" ] || continue
+  sect=$(section_body "$added")
+  if says_required "$(offer_quote "$sect" "$rel")"; then
+    marks "$sect" "$rel" && continue
+    echo "FAIL $added: offering $rel would say \"do not decline it\", but no group whose Action opens with Required names it in its Capability or Action. Name it there if it is required; if not, give it a group of its own and keep its path out of the required one"
+    failures=$((failures + 1))
+    continue
+  fi
+  later=0
+  for entry in $releases $pending; do
+    if [ "$later" = 1 ] && marks "$(section_body "$entry")" "$rel"; then
+      echo "FAIL $entry: marks $rel Required, but a pull request offering it quotes the entry of $added, which does not: correct the Seed changes section of $added"
+      failures=$((failures + 1))
+    fi
+    [ "$entry" != "$added" ] || later=1
+  done
+done <<< "$current"
+
+# named <entry> <from> <to>: with a "Required" in the section, every seed the
+# range changed is named by some group, so the mark can be told apart.
+named() {
+  local sect files rel
+  sect=$(section_body "$1")
+  says_required "$(offer_items "" <<< "$sect")" || return 0
+  files=$(touched "$2" "$3")
+  while IFS= read -r rel; do
+    rel=${rel#payload/}
+    case $'\n'"$current"$'\n' in *$'\n'"$rel"$'\n'*) ;; *) continue ;; esac
+    [ -n "$rel" ] && [ -z "$(offer_items "$rel" <<< "$sect")" ] || continue
+    echo "FAIL $1: a Seed changes Action opens with Required, and no group names $rel, which that release changed: name each seed by its path"
+    failures=$((failures + 1))
+  done <<< "$files"
+}
+for t in $releases; do
+  prev=$(prev_release "refs/tags/$t^{commit}^")
+  [ -z "$prev" ] || named "$t" "refs/tags/$prev^{commit}" "refs/tags/$t^{commit}"
+done
+if [ -n "$last" ] && [ -n "$pending" ]; then named "$pending" "refs/tags/$last^{commit}" HEAD; fi
+[ "$failures" -ne "$marked_before" ] || echo "ok   required marks: each reaches only the seed it names"
 
 [ "$failures" -eq 0 ] || { echo "friday-seed-check: $failures problem(s)"; exit 1; }
 echo "friday-seed-check: ok"

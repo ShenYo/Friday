@@ -95,7 +95,8 @@ managed core moves on.
 A release that touches a seed must say what a consumer has to do. CI's
 `seed-changes` job runs `bin/friday-seed-check`, which fails when an entry
 whose range changed a seed has no `### Seed changes` section with its four
-fields: Capability, Who is affected, Action, Check
+fields: Capability, Who is affected, Action, Check, or when a `Required` mark there
+would reach the wrong seed
 ([format](../CHANGELOG.md#seed-changes)). Propagation copies those sections into
 the sync pull request, and the consumer's owner makes the edits in the same
 pull request.

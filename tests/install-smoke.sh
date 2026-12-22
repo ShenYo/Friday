@@ -559,6 +559,77 @@ for long_guard in guard-protected-paths.sh guard-collaborative-git.sh; do
 done
 done
 rmdir "$fr/sub"
+# A long text must not change the answer (#144). `grep -q` stops at its first
+# match, so through a pipe under pipefail a long text with an early match read
+# as no match. Each case runs three times, and every failing case is listed.
+long_fails=0
+# long_case <guard> <exit> <message> <what> <tool> <text>
+long_case() {
+  local n code
+  printf '%s' "$6" | jq -Rs --arg t "$5" --arg d "$fr" '{tool_name:$t,cwd:$d,tool_input:{command:.}}' > "$run/long.json"
+  for n in 1 2 3; do
+    code=0
+    (cd "$fr" && "$fr/.agents/hooks/$1" < "$run/long.json") > "$run/long.out" 2>&1 || code=$?
+    [ "$code" -eq "$2" ] && { [ -z "$3" ] || grep -qF -- "$3" "$run/long.out"; } && continue
+    echo "FAIL: $4: $1 returned $code, expected $2 ${3:+with '$3'}: $(tail -c 160 "$run/long.out")" >&2
+    long_fails=$((long_fails + 1))
+    return 0
+  done
+}
+collab=guard-collaborative-git.sh
+protected=guard-protected-paths.sh
+# repeated <count> <line>: the line that many times.
+repeated() { awk -v n="$1" -v line="$2" 'BEGIN { for (i = 0; i < n; i++) print line }'; }
+for size in 70 300; do
+  # 41 bytes a line: about that many KB.
+  lines=$((size * 25))
+  whole=$(repeated "$lines" 'echo filler line of forty characters now')
+  half=$(repeated "$((lines / 2))" 'echo filler line of forty characters now')
+  for refused in 'git push --force' 'git -c core.hooksPath=/dev/null commit'; do
+    long_case "$collab" 2 'permanently agent-prohibited' "$size KB, '$refused' first" Bash "$refused"$'\n'"$whole"
+    long_case "$collab" 2 'permanently agent-prohibited' "$size KB, '$refused' in the middle" Bash "$half"$'\n'"$refused"$'\n'"$half"
+    long_case "$collab" 2 'permanently agent-prohibited' "$size KB, '$refused' last" Bash "$whole"$'\n'"$refused"
+  done
+  write='echo x > CLAUDE.md'
+  long_case "$protected" 2 'protected-paths list' "$size KB, protected write first" Bash "$write"$'\n'"$whole"
+  long_case "$protected" 2 'protected-paths list' "$size KB, protected write in the middle" Bash "$half"$'\n'"$write"$'\n'"$half"
+  long_case "$protected" 2 'protected-paths list' "$size KB, protected write last" Bash "$whole"$'\n'"$write"
+  body=$(repeated "$lines" '+filler line of forty characters in one')
+  begin='*** Begin Patch'
+  end='*** End Patch'
+  valid="$begin"$'\n*** Update File: notes.md\n@@\n'"$body"$'\n'"$end"
+  headers="$begin"$'\n'"$(repeated "$((size * 40))" '*** Update File: notes.md')"$'\n'"$end"
+  for guard in "$collab" "$protected"; do
+    long_case "$guard" 0 '' "$size KB, harmless command" Bash "$whole"
+    long_case "$guard" 0 '' "$size KB, valid patch" apply_patch "$valid"
+    long_case "$guard" 2 'did not contain diff' "$size KB, patch of file headers only" apply_patch "$headers"
+  done
+  long_case "$collab" 2 'deleting a file with apply_patch' "$size KB, Delete File at the top of a patch" apply_patch \
+    "$begin"$'\n*** Delete File: notes.md\n*** Update File: other.md\n@@\n'"$body"$'\n'"$end"
+  long_case "$protected" 2 'protected-paths list' "$size KB, Delete File of a protected path at the top" apply_patch \
+    "$begin"$'\n*** Delete File: CLAUDE.md\n*** Update File: other.md\n@@\n'"$body"$'\n'"$end"
+done
+[ "$long_fails" -eq 0 ] || { echo "FAIL: $long_fails long-text case(s)" >&2; exit 1; }
+# The guards parse when the environment asks bash for POSIX mode, which has no
+# process substitution.
+for guard in "$collab" "$protected"; do
+  code=0
+  (cd "$fr" && bash_payload 'ls' | POSIXLY_CORRECT=1 "$fr/.agents/hooks/$guard") > "$run/posix.out" 2>&1 || code=$?
+  [ "$code" -eq 0 ] || { echo "FAIL: $guard under POSIXLY_CORRECT returned $code: $(cat "$run/posix.out")" >&2; exit 1; }
+done
+# And they need no temporary file to search a command: a here-string that bash
+# cannot write reads as "no match". macOS only, where the writes can be denied.
+no_temp='(version 1)(allow default)(deny file-write* (subpath "/private/tmp") (subpath "/private/var"))'
+if command -v sandbox-exec >/dev/null 2>&1 && sandbox-exec -p "$no_temp" true 2>/dev/null; then
+  payload=$(bash_payload 'git push --force')
+  code=0
+  (cd "$fr" && printf '%s' "$payload" | TMPDIR=/private/tmp sandbox-exec -p "$no_temp" "$fr/.agents/hooks/$collab") \
+    > "$run/no-temp.out" 2>&1 || code=$?
+  [ "$code" -eq 2 ] || { echo "FAIL: with no temporary file the guard returned $code for a refused command: $(cat "$run/no-temp.out")" >&2; exit 1; }
+  echo "ok: a refused command is refused when no temporary file can be written"
+else
+  echo "skip: cannot deny temporary files here"
+fi
 # append-only: an existing file is refused, a new one is allowed, and a skipped
 # (new-file) append-only entry must not hide a later entry that matches it.
 mkdir -p "$fr/docs/snap"

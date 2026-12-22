@@ -34,6 +34,13 @@
 #   that was never going to happen is the safe direction to be wrong in, and
 #   the message says what matched, so the way out is obvious.
 set -euo pipefail
+# grep reads a text here through a process substitution, not through a pipe and
+# not from a here-string. `grep -q` stops at its first match, so in a pipeline
+# under pipefail the writer dies of SIGPIPE and the match reads as none. A
+# here-string needs a temporary file, and when bash cannot make one the match
+# reads as none too. POSIX mode, which POSIXLY_CORRECT in the environment turns
+# on, cannot parse a process substitution.
+set +o posix
 
 block() {
   echo "BLOCKED: $1" >&2
@@ -98,12 +105,12 @@ case "$tool_name" in
     first_line=${patch%%$'\n'*}
     last_line=${patch##*$'\n'}
     if [ "$first_line" != '*** Begin Patch' ] \
-      || ! printf '%s\n' "$patch" | grep -Eq '^\*\*\* (Add|Update|Delete) File: .+$' \
+      || ! grep -Eq '^\*\*\* (Add|Update|Delete) File: .+$' < <(printf '%s\n' "$patch") \
       || [ "$last_line" != '*** End Patch' ]; then
       block "apply_patch payload was not a framed patch with a usable target; refusing it."
     fi
-    if printf '%s\n' "$patch" | grep -Eq '^\*\*\* (Add|Update) File: .+$' \
-      && ! printf '%s\n' "$patch" | grep -Eqv '^\*\*\* (Begin Patch|End Patch|(Add|Update|Delete) File: .+)$|^$'; then
+    if grep -Eq '^\*\*\* (Add|Update) File: .+$' < <(printf '%s\n' "$patch") \
+      && ! grep -Eqv '^\*\*\* (Begin Patch|End Patch|(Add|Update|Delete) File: .+)$|^$' < <(printf '%s\n' "$patch"); then
       block "apply_patch Add/Update payload did not contain diff, hunk, or content; refusing it."
     fi
     target_paths=$(printf '%s\n' "$patch" \

@@ -1,6 +1,13 @@
 #!/bin/bash
 
 set -euo pipefail
+# grep reads a text here through a process substitution, not through a pipe and
+# not from a here-string. `grep -q` stops at its first match, so in a pipeline
+# under pipefail the writer dies of SIGPIPE and the match reads as none. A
+# here-string needs a temporary file, and when bash cannot make one the match
+# reads as none too. POSIX mode, which POSIXLY_CORRECT in the environment turns
+# on, cannot parse a process substitution.
+set +o posix
 
 block() {
   echo "BLOCKED: $1" >&2
@@ -38,17 +45,17 @@ case "$tool_name" in
     first_line=${patch%%$'\n'*}
     last_line=${patch##*$'\n'}
     if [ "$first_line" != '*** Begin Patch' ] \
-      || ! printf '%s\n' "$patch" | grep -Eq '^\*\*\* (Add|Update|Delete) File: .+$' \
+      || ! grep -Eq '^\*\*\* (Add|Update|Delete) File: .+$' < <(printf '%s\n' "$patch") \
       || [ "$last_line" != '*** End Patch' ]; then
       block "apply_patch payload was not a framed patch with a usable target; refusing it."
     fi
 
-    if printf '%s\n' "$patch" | grep -Eq '^\*\*\* Delete File: .+$'; then
+    if grep -Eq '^\*\*\* Delete File: .+$' < <(printf '%s\n' "$patch"); then
       block "deleting a file with apply_patch is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to delete it directly."
     fi
 
-    if printf '%s\n' "$patch" | grep -Eq '^\*\*\* (Add|Update) File: .+$' \
-      && ! printf '%s\n' "$patch" | grep -Eqv '^\*\*\* (Begin Patch|End Patch|(Add|Update|Delete) File: .+)$|^$'; then
+    if grep -Eq '^\*\*\* (Add|Update) File: .+$' < <(printf '%s\n' "$patch") \
+      && ! grep -Eqv '^\*\*\* (Begin Patch|End Patch|(Add|Update|Delete) File: .+)$|^$' < <(printf '%s\n' "$patch"); then
       block "apply_patch Add/Update payload did not contain diff, hunk, or content; refusing it."
     fi
 
@@ -198,13 +205,13 @@ raw_patterns=(
   "GIT_CONFIG_KEY_[0-9]+=[^;|&]*[cC][oO][rR][eE]\\.[hH][oO][oO][kK][sS][pP][aA][tT][hH]"
 )
 for pattern in "${raw_patterns[@]}"; do
-  if printf '%s\n' "$command" | grep -Eq "$pattern"; then
+  if grep -Eq "$pattern" < <(printf '%s\n' "$command"); then
     block "'$command' would disable the commit-time Git hooks, which is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
   fi
 done
 
 for pattern in "${blocked_patterns[@]}"; do
-  if printf '%s\n' "$scan_command" | grep -Eq "$pattern"; then
+  if grep -Eq "$pattern" < <(printf '%s\n' "$scan_command"); then
     block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
   fi
 done

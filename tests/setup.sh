@@ -668,6 +668,23 @@ a "sets core.hooksPath" '[ "$(hp)" = .agents/githooks ] && says "CREATED  core.h
 a "created only that" 'says "created 1,"'
 end
 
+# ---------------------------------------------------------------------------
+# About 140 KB of names, more than a pipe holds, so a search that stops at its
+# first match through a pipe leaves the writer with a closed one (#144). `says`
+# is such a search, so this case counts with a here-string.
+begin "lists of Skill names longer than a pipe holds are still searched whole"
+new_consumer
+pad=$(printf '%0230d' 0)
+i=0
+while [ "$i" -lt 600 ]; do mkskill "s$i-$pad"; i=$((i + 1)); done
+mkskill aa-first twice
+mkskill zz-last twice
+run
+a "reaches the summary" '[ "$(grep -c "^created " <<< "$out")" -eq 1 ]'
+a "calls no linked Skill stale" '[ "$(grep -c "matches no Skill" <<< "$out")" -eq 0 ]'
+a "reports the name declared twice once" '[ "$(grep -c "declared by more than one Skill" <<< "$out")" -eq 1 ]'
+end
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

@@ -19,3 +19,10 @@ fourteen managed-core
 的十四檔
 core 十四檔
 十四個 managed-core
+# The managed core grew from twenty files to twenty-three (#76).
+twenty-file
+twenty managed-core
+現為二十檔
+二十個 managed-core
+: 20 files
+：20 個檔案

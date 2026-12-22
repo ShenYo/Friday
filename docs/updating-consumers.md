@@ -21,7 +21,7 @@ bash "$FRIDAY/install.sh" --managed-only --check --release vX.Y.Z "$TARGET"
 ```
 
 Read every `CONFLICT` and reconcile it in a reviewed consumer change. Sync
-only the twenty managed-core paths listed under
+only the twenty-three managed-core paths listed under
 [Ownership](./architecture.md#ownership-managed-core-seeds-and-overlays), taking each from the release
 (`git -C "$FRIDAY" show "vX.Y.Z:payload/$rel" > "$TARGET/$rel"`, and keep the
 mode of the Git hooks and scripts). Preserve consumer seeds, runtime
@@ -147,6 +147,7 @@ It refuses rather than guesses:
 | pulling the consumer's `main` brings drift, or changes what has to be carried | **refused**, back on `main`, nothing written |
 | HEAD leaves the sync branch before the write or the commit | **refused**, and it says where HEAD is |
 | `retired` only | **refused**, the retired files named; deleting them is the owner's call |
+| a file joined the managed core and the consumer's copy differs from the release's | carried when it is byte-identical to the copy in the release its lock records; **refused**, the file named, when it was edited, is a link or untracked, or that release cannot be read (judged again after the pull). By hand, in the consumer's own pull request: move its own content elsewhere, replace the file with the release's copy, merge, run again |
 | Friday not on `main` | **refused**, before any consumer is read |
 | no release tag, or the tag is not on `main`, not annotated, or not on `origin` | **refused**, before any consumer is read |
 | `tag-moved` | **refused** — the lock's release label can no longer be trusted; a person reconciles it |

@@ -1,6 +1,7 @@
 # Dispatch
 
-> **中文摘要**：派工給 subagent 時的共用規則（不含模型名稱）：四個 tier 的用途、
+> **中文摘要**：派工給 subagent 時的共用規則（不含模型名稱）：實作預設派給較便宜的
+> tier、最後由 Commander 決定，四個 tier 的用途、
 > 任務與角色如何對應到 tier、review 與驗證固定走 `strong` 且限流不降級、
 > `escalation` 須先徵得使用者同意、每個寫入 subagent 獨立一個 worktree 與互斥路徑、
 > brief 標頭與回報契約。模型名稱只寫在 `.agents/model-routing.md`（managed core），專案的覆寫列寫在選用的 `.agents/model-routing.local.md`。
@@ -26,6 +27,16 @@ only `fast` on Claude Code; every other cell stays as the base table has it:
 If the table cannot be read, the Commander asks the user which model and
 effort to use for each tier it needs; review and verification are never
 dispatched on a guessed tier.
+
+## Who does the work
+
+The Commander directs: it plans, decides, integrates, and reviews what comes
+back. By default implementation goes to a subagent on a cheaper tier than the
+Commander's, and so do long mechanical work and heavy reading. The final call
+is the Commander's: when a task is small enough that a brief and a
+verification would cost more than doing it, it does it itself. It also keeps
+the work [Task to tier](#task-to-tier) leaves with it. Doing a task itself
+does not let it certify that work.
 
 ## Tiers
 

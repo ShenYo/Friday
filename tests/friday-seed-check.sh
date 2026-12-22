@@ -374,6 +374,9 @@ edit managed.md one; log 'v1.3.0 (2026-03-01)' "$LATER" 'v1.2.0 (2026-02-01)' "$
 run
 check "a later release cannot mark a seed that its own entry leaves optional" \
   refused 'FAIL v1.3.0: marks opt.md Required'
+check "... and gives both remedies: the older entry, or the path in this one" bash -c \
+  "grep -qF 'Correct the Seed changes section of v1.2.0 if the seed is required' '$r/out' &&
+   grep -qF 'if not, reword this entry so that its path is not in the Capability or Action' '$r/out'"
 log 'v1.3.0 (2026-03-01)' "$LATER" 'v1.2.0 (2026-02-01)' \
   "$(group 'the new `opt.md`.' 'everyone.' 'required: keep `opt.md`.' 'chk')"
 run
@@ -399,6 +402,27 @@ printf 'managed.md\nopt.md\n!seed.md\n' > "$r/bin/managed-core.txt"; gq -C "$r" 
 log 'Unreleased' "$LATER" 'v1.2.0 (2026-02-01)' "$OPT"
 run
 check "a file that left the seeds is never offered, so its mark passes" bash -c "[ $rc = 0 ]"
+
+new_repo; printf 'changed\n' >> "$r/payload/seed.md"; add_seed req.md
+log 'v1.2.0 (2026-02-01)' "$REQ"; tag v1.2.0
+printf 'managed.md\nseed.md\n!req.md\n' > "$r/bin/managed-core.txt"; gq -C "$r" commit -qam "seed.md joins the managed core"
+run
+check "a changed seed that has since left the seeds need not be named" bash -c "[ $rc = 0 ]"
+
+# Releases are ordered by version, and only those in HEAD's history count. The
+# side tag holds the file, sorts before both, and is not merged.
+new_repo; gq -C "$r" checkout -q -b side; printf 'opt\n' > "$r/payload/opt.md"
+gq -C "$r" add -A; gq -C "$r" commit -qm "side: a file"; tag v1.5.0; gq -C "$r" checkout -q main
+add_seed opt.md; log 'v1.9.0 (2026-02-01)' "$OPT"; tag v1.9.0
+edit managed.md one; log 'v1.10.0 (2026-03-01)' "$LATER" 'v1.9.0 (2026-02-01)' "$OPT"; tag v1.10.0
+run
+check "v1.10.0 is later than v1.9.0, and an unmerged tag adds nothing" \
+  refused 'FAIL v1.10.0: marks opt.md Required, but a pull request offering it quotes the entry of v1.9.0'
+
+new_repo; edit managed.md one; log 'v1.2.0 (2026-02-01)' "$LATER"; tag v1.2.0
+add_seed opt.md; log 'v1.3.0 (2026-03-01)' "$OPT" 'v1.2.0 (2026-02-01)' "$LATER"; tag v1.3.0
+run
+check "an entry older than the one that added a seed is ignored" bash -c "[ $rc = 0 ]"
 
 # A seed no release holds yet is offered with the pending entry.
 new_repo; tag v1.2.0; add_seed req.md opt.md

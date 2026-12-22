@@ -247,7 +247,7 @@ while IFS= read -r rel; do
   later=0
   for entry in $releases $pending; do
     if [ "$later" = 1 ] && marks "$(section_body "$entry")" "$rel"; then
-      echo "FAIL $entry: marks $rel Required, but a pull request offering it quotes the entry of $added, which does not: correct the Seed changes section of $added"
+      echo "FAIL $entry: marks $rel Required, but a pull request offering it quotes the entry of $added, which does not. Correct the Seed changes section of $added if the seed is required; if not, reword this entry so that its path is not in the Capability or Action of the Required group"
       failures=$((failures + 1))
     fi
     [ "$entry" != "$added" ] || later=1

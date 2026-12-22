@@ -21,6 +21,8 @@ Use `type(scope): summary` (Conventional Commits). Allowed types for this repo:
 - `chore` — routine maintenance (deps, config) with no source behavior change.
 - `build` — build system or external dependency changes.
 - `ci` — CI pipeline/config changes.
+- `perf` — a code change that improves performance.
+- `style` — formatting only (whitespace, punctuation), with no change in behavior.
 
 `scope` is optional, a noun in parens, e.g. `fix(parser)` (Conventional Commits).
 

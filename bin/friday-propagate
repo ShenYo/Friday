@@ -415,6 +415,8 @@ seed_section() {
 # Seed changes section covers every seed it changed, so only the groups (a group
 # opens at a Capability item) that name the path are kept; a section that names
 # the path nowhere is given whole. Nothing when the release has no section.
+# Returns 1 when an Action it prints opens with "Required" (CHANGELOG.md, Seed
+# changes): the pull request must then not say how to decline the seed.
 seed_offer_text() {
   local rel=$1 added sect out
   added=$(origin_release_tags --sort=v:refname | while IFS= read -r r; do
@@ -444,7 +446,10 @@ seed_offer_text() {
   }
   out=$(items "$rel")
   [ -n "$out" ] || out=$(items "")
-  [ -z "$out" ] || printf 'The original instruction of release `%s`; the file is already in this pull request:\n\n%s\n' "$added" "$out"
+  [ -z "$out" ] || printf 'From the changelog entry of release `%s`; the file is already in this pull request:\n\n%s\n' "$added" "$out"
+  # Read from the printed text, so the two can never contradict each other. A
+  # here-string, not a pipe into `grep -q`: that fails on long input under pipefail.
+  ! grep -Eq '^- \*\*Action:\*\*[[:space:]]*[Rr]equired([^[:alnum:]_-]|$)' <<< "$out"
 }
 # The changelog is read from main's commit at the start of the run
 # ($changelog_commit), not from the pinned tag: a Seed changes section added
@@ -779,18 +784,25 @@ $changes"
   if [ -z "$from" ]; then
     seed_note="Seed changes: could not be decided, because the starting point could not be found in Friday. Read the Seed changes sections in Friday's docs/changelog/ for every release up to \`$tag\`."
   else
-    # A path that is managed core at this release was a seed once; it is carried
-    # or refused above, never "never overwritten", so it is not listed here.
-    touched=$(seeds_touched "$from_ref^{commit}" "refs/tags/$tag^{commit}" | grep -vxF -f <(printf '%s\n' "${managed[@]}"))
+    touched=$(seeds_touched "$from_ref^{commit}" "refs/tags/$tag^{commit}")
     if [ -z "$touched" ]; then
       seed_note="Seed changes: none. No consumer-owned seed changed between \`$from\` and \`$tag\`; there is nothing to reconcile by hand."
     else
-      seed_note="Seed changes: this range changed consumer-owned seeds, which propagation never overwrites. For a seed this repository already has, reconcile the change by hand in this pull request before merging; a seed it lacks is offered separately. Seeds that moved:
+      # A path that is managed core at this release was a seed once; it is carried
+      # or refused above, never "never overwritten", so it is not listed. Its
+      # release's section still says what to do, so it still gets quoted.
+      still_seeds=$(printf '%s\n' "$touched" | grep -vxF -f <(printf '%s\n' "${managed[@]}"))
+      if [ -n "$still_seeds" ]; then
+        seed_note="Seed changes: this range changed consumer-owned seeds, which propagation never overwrites. For a seed this repository already has, reconcile the change by hand in this pull request before merging; a seed it lacks is offered separately. Seeds that moved:
 
 \`\`\`
-$touched
+$still_seeds
 \`\`\`
 "
+      else
+        seed_note="Seed changes: the only seeds this range changed have since joined the managed core, so none is listed here.
+"
+      fi
       found=0
       while IFS= read -r rel_tag; do
         [ -n "$rel_tag" ] || continue
@@ -866,7 +878,8 @@ No changelog entry of a release in this range has a Seed changes section. Ask th
     else moved_body="(none — no managed-core file moved)"; fi
   fi
   # Seeds are offered once. The commit names them; the pull request body gives
-  # each its release's Capability and Action text, and says how to decline.
+  # each its release's Capability and Action text, and says how to decline it,
+  # or not to when that release marks it required.
   offered_commit=""; offered_body=""
   if [ ${#offers[@]} -gt 0 ]; then
     offered_commit="
@@ -884,11 +897,14 @@ did not have them, and its lock had not offered them, so each is written once, b
 install writes it.
 "
     for rel in "${offers[@]}"; do
+      closing="To decline it, delete the file from this branch before merging: it is not offered again."
+      quoted=$(seed_offer_text "$rel") \
+        || closing="Required: do not decline it. Keep the file in this pull request; one deleted from this branch is not offered again."
       offered_body="$offered_body
 ### \`$rel\`
 
-$(seed_offer_text "$rel")
-Yours after merge. To decline it, delete the file from this branch before merging: it is not offered again.
+$quoted
+Yours after merge. $closing
 "
     done
   fi

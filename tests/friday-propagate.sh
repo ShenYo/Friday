@@ -611,6 +611,19 @@ run "$case_dir/c1"
 check "union: a seed that leaves the list for managed core is not listed as a seed never overwritten" \
   bash -c "! grep -qxF 'AGENTS.md' '$GH_SHIM_LOG/1.args' && ! grep -qF 'Seeds that moved' '$GH_SHIM_LOG/1.args'"
 
+# 28b. When the only changed seed was promoted, its release's section is still
+#      quoted: it says what is left to do by hand (#129).
+new_case; new_consumer c1
+sed 's/^!AGENTS.md$/AGENTS.md/' "$kit/bin/managed-core.txt" > "$kit/bin/mc.new" && mv "$kit/bin/mc.new" "$kit/bin/managed-core.txt"
+bump AGENTS.md promoted
+seed_entry v1.1.0 promoted; commit_all "the only changed seed is promoted"; release v1.1.0
+run "$case_dir/c1"
+body="$GH_SHIM_LOG/1.args"
+check "promoted only: the release's Seed changes section is quoted" \
+  bash -c "grep -q 'From release .v1.1.0.:' '$body' && grep -qF 'act-promoted' '$body'"
+check "promoted only: the body does not say none changed, and lists no seed" \
+  bash -c "grep -q '^Seed changes: the only seeds this range changed have since joined the managed core' '$body' && ! grep -q '^Seed changes: none' '$body' && ! grep -qF 'Seeds that moved' '$body'"
+
 # 29. The changelog is read once, from main at the commit the run started on:
 #     a changelog commit made while the run is going reaches neither body.
 new_case; new_consumer c1; new_consumer c2
@@ -866,7 +879,50 @@ check "text: a path is matched whole: AGENTS.md does not take .agents/AGENTS.md'
 check "text: a seed whose release names it nowhere gets the whole section's items" \
   bash -c "$(declare -f seed_block); b=\$(seed_block '$body' CLAUDE.md); [ \"\$(printf '%s\n' \"\$b\" | grep -c '^- \*\*Action:\*\*')\" = 4 ] && printf '%s\n' \"\$b\" | grep -q '^Yours after merge'"
 check "text: the quoted instruction is marked as the release's, with the file already here" \
-  bash -c "$(declare -f seed_block); seed_block '$body' .agents/auto-merge | grep -qxF 'The original instruction of release \`v1.0.0\`; the file is already in this pull request:'"
+  bash -c "$(declare -f seed_block); seed_block '$body' .agents/auto-merge | grep -qxF 'From the changelog entry of release \`v1.0.0\`; the file is already in this pull request:'"
+check "text: the label does not call a text the file can correct the original" \
+  bash -c "! grep -qi 'original instruction' '$body'"
+
+# 41b. An Action that opens with "Required" marks the seed (#129): the body says
+#      not to decline it, and every other seed still says how to (#129).
+new_case; new_consumer c1; c="$case_dir/c1"; legacy "$c"
+mkdir -p "$kit/docs/changelog"
+cat > "$kit/docs/changelog/v1.md" <<'MD'
+## v1.0.0 (2026-01-01)
+
+- The first release.
+
+### Seed changes
+
+- **Capability:** cap-for `.agents/auto-merge`.
+- **Action:** required, do not decline. If it is offered, keep it.
+- **Capability:** cap-for `.agents/protected-paths.conf`.
+- **Action:** Required from `v1.0.0`, keep it.
+- **Capability:** cap-for `AGENTS.md`.
+- **Action:** copy it if you want it; nothing about it is required.
+- **Capability:** cap-for `CLAUDE.md`.
+- **Action:** Requirements: none.
+MD
+gq -C "$kit" add -A; gq -C "$kit" commit -qm "docs: changelog"
+run "$c"
+body="$GH_SHIM_LOG/1.args"
+required_line='Yours after merge. Required: do not decline it. Keep the file in this pull request; one deleted from this branch is not offered again.'
+decline_line='Yours after merge. To decline it, delete the file from this branch before merging: it is not offered again.'
+says() { # <body> <seed> <line it has> <line it lacks>
+  local b; b=$(seed_block "$1" "$2")
+  grep -qxF -- "$3" <<< "$b" && ! grep -qxF -- "$4" <<< "$b"
+}
+says_q="$(declare -f seed_block says); says '$body'"
+check "required: an Action opening with 'required' replaces the decline line" \
+  bash -c "$says_q .agents/auto-merge '$required_line' '$decline_line'"
+check "required: so does one opening with 'Required from'" \
+  bash -c "$says_q .agents/protected-paths.conf '$required_line' '$decline_line'"
+check "required: the word further on in the Action marks nothing" \
+  bash -c "$says_q AGENTS.md '$decline_line' '$required_line'"
+check "required: a longer word marks nothing" \
+  bash -c "$says_q CLAUDE.md '$decline_line' '$required_line'"
+check "required: a seed quoted the whole section, Required Actions included, is not told how to decline" \
+  bash -c "$says_q .gitleaks.toml '$required_line' '$decline_line'"
 
 # 42. --dry-run and --status show the seeds a consumer would be offered, and
 #     write nothing. A consumer with seeds to offer is not in sync.

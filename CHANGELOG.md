@@ -53,6 +53,14 @@ with text on its first line (a field may continue on indented lines), written in
 - **Check:** the command that proves it, and what it prints when it is done.
 ```
 
+An **Action** that opens with the word `Required` marks a seed a consumer must not decline. Where
+`friday-propagate` offers a seed and quotes such an Action under it, the pull request says
+"Required: do not decline it" in place of how to decline it. Write it only when the consumer must
+keep the file. It quotes the groups that name the seed's path (a group runs from one **Capability**
+to the next), or the whole section when none does, so name each seed by its path, and keep a
+required seed's group apart from an optional one's. The offer quotes the entry of the release that
+*added* the seed, so a seed that a later release makes required is marked by correcting that entry.
+
 One section covers every seed the release changed. The v1.2.0 entry in
 [`docs/changelog/v1.md`](./docs/changelog/v1.md) is the worked example. A released entry may gain,
 or have corrected, a Seed changes section afterwards: the tag's message and the GitHub Release keep

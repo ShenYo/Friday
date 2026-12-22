@@ -35,7 +35,8 @@ seed the consumer's `origin/main` does not have, and its lock's `seeds_offered` 
 is written into the sync pull request (or a seeds-only pull request, on `chore/friday-seeds-<tag>`,
 when nothing else is behind), under its own heading with its release's Capability and Action
 text. It is yours after merge. To decline it, delete the file from the branch before merging:
-the lock records the offer, so it is not offered again. A lock from before the field gets every
+the lock records the offer, so it is not offered again. A seed whose release marks it required
+says not to decline it instead ([the mark](../CHANGELOG.md#seed-changes)). A lock from before the field gets every
 missing seed offered once, and so does a fresh `--managed-only` install, which records none
 (`seeds_offered: []`); over an existing lock it keeps the seeds that lock already lists. Delete
 from the branch any it does not want. `--dry-run` and

@@ -66,7 +66,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
   `v1.5.0` 補強 protected-paths guard（更多寫入寫法、續行），並新增 default branch 的 ruleset seed。
   `v1.6.0` 讓 agent 的 auto-merge 受新的 `.agents/bin/check-auto-merge` 把關，新增 `.agents/auto-merge` 退出用的 seed，
   並讓 protected-paths 掃描對很長的 clause 維持線性。`v1.7.0` 新增 `agy` `run_command` guard adapter、含 model 表 seed 的 dispatch tier，
-  讓 `setup.sh` 可在 linked worktree 執行，以及 `create-pr` 的摘要與風險指引。`v1.8.0` 讓 consumer self-check 驗證 `agy` hook 接線、讓 `friday-propagate` 將每個缺少的 seed 提供一次、把 CI 測試與 `friday-behind.yml` seed 改為只在 macOS 執行，並在 architecture 文件補充變更與 seed 如何抵達 consumer 的概覽。`v1.9.0` 把 secret-scan workflow、model 表與一個 Skill 檔案收進 managed core，新增 `.gitleaks.toml` seed，讓 agent 一律先以 draft 開 pull request，並讓 push Skill 不再因使用者指名就 force push 或刪除 remote ref。
+  讓 `setup.sh` 可在 linked worktree 執行，以及 `create-pr` 的摘要與風險指引。`v1.8.0` 讓 consumer self-check 驗證 `agy` hook 接線、讓 `friday-propagate` 將每個缺少的 seed 提供一次、把 CI 測試與 `friday-behind.yml` seed 改為只在 macOS 執行，並在 architecture 文件補充變更與 seed 如何抵達 consumer 的概覽。`v1.9.0` 把 secret-scan workflow、model 表與一個 Skill 檔案收進 managed core，新增 `.gitleaks.toml` seed，讓 agent 一律先以 draft 開 pull request，把 handoff 改為每個 task 一個檔案，並讓 push Skill 不再因使用者指名就 force push 或刪除 remote ref。
 - 每個 consumer 在自己的 `.friday-lock.json` 記錄上次同步的 release。release 改了 managed-core 檔案時，
   `friday-propagate` 會在每個落後的 consumer 開一個 sync PR，並把該 consumer 缺少的 seed 各提供一次；
   `friday-lock check` 回報 consumer 自己的狀態，本 README 不追蹤。被提供時 `.agents/hooks.json` 與

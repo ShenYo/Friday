@@ -21,9 +21,9 @@ Ordinary version control is part of doing the work, not a separate permission.
 - **Pushing a non-default branch is at the agent's discretion.** Push when the
   branch is in a state someone else could usefully read.
 - Opening a pull request is at the agent's discretion.
-- The gate is no longer "did the user ask in this turn". The gate is the three
-  sections below: traceability, human-review checkpoints, and the permanent
-  prohibitions. An operation that clears all three needs no further permission.
+- The gate is the three sections below: traceability, human-review checkpoints,
+  and the permanent prohibitions. An operation that clears all three needs no
+  further permission.
 
 Discretion is not licence to batch up unrelated work. The traceability rules
 are the condition on which that discretion rests.

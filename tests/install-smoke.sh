@@ -618,17 +618,39 @@ for guard in "$collab" "$protected"; do
   [ "$code" -eq 0 ] || { echo "FAIL: $guard under POSIXLY_CORRECT returned $code: $(cat "$run/posix.out")" >&2; exit 1; }
 done
 # And they need no temporary file to search a command: a here-string that bash
-# cannot write reads as "no match". macOS only, where the writes can be denied.
+# cannot write reads as "no match". One command for each of the two pattern
+# loops. macOS only, where the writes can be denied.
 no_temp='(version 1)(allow default)(deny file-write* (subpath "/private/tmp") (subpath "/private/var"))'
 if command -v sandbox-exec >/dev/null 2>&1 && sandbox-exec -p "$no_temp" true 2>/dev/null; then
-  payload=$(bash_payload 'git push --force')
-  code=0
-  (cd "$fr" && printf '%s' "$payload" | TMPDIR=/private/tmp sandbox-exec -p "$no_temp" "$fr/.agents/hooks/$collab") \
-    > "$run/no-temp.out" 2>&1 || code=$?
-  [ "$code" -eq 2 ] || { echo "FAIL: with no temporary file the guard returned $code for a refused command: $(cat "$run/no-temp.out")" >&2; exit 1; }
+  for refused in 'git push --force' 'git -c core.hooksPath=/dev/null commit'; do
+    payload=$(bash_payload "$refused")
+    code=0
+    (cd "$fr" && printf '%s' "$payload" | TMPDIR=/private/tmp sandbox-exec -p "$no_temp" "$fr/.agents/hooks/$collab") \
+      > "$run/no-temp.out" 2>&1 || code=$?
+    [ "$code" -eq 2 ] || { echo "FAIL: with no temporary file the guard returned $code for '$refused': $(cat "$run/no-temp.out")" >&2; exit 1; }
+  done
   echo "ok: a refused command is refused when no temporary file can be written"
 else
   echo "skip: cannot deny temporary files here"
+fi
+# Nor may they allow anything when bash cannot open /dev/fd: a process
+# substitution that fails to open reads as "no match" too. macOS only.
+no_fd='(version 1)(allow default)(deny file-read* (subpath "/dev/fd"))'
+if command -v sandbox-exec >/dev/null 2>&1 && sandbox-exec -p "$no_fd" true 2>/dev/null; then
+  # no_fd_case <guard> <command>
+  no_fd_case() {
+    local code=0
+    bash_payload "$2" > "$run/no-fd.json"
+    (cd "$fr" && sandbox-exec -p "$no_fd" "$fr/.agents/hooks/$1" < "$run/no-fd.json") > "$run/no-fd.out" 2>&1 || code=$?
+    [ "$code" -eq 2 ] && grep -qF 'process substitution is unavailable' "$run/no-fd.out" \
+      || { echo "FAIL: without /dev/fd $1 returned $code for '$2': $(cat "$run/no-fd.out")" >&2; exit 1; }
+  }
+  no_fd_case "$collab" 'git push --force'
+  no_fd_case "$collab" 'git -c core.hooksPath=/dev/null commit'
+  no_fd_case "$protected" 'echo x > CLAUDE.md'
+  echo "ok: the guards refuse when /dev/fd cannot be read"
+else
+  echo "skip: cannot deny /dev/fd here"
 fi
 # append-only: an existing file is refused, a new one is allowed, and a skipped
 # (new-file) append-only entry must not hide a later entry that matches it.

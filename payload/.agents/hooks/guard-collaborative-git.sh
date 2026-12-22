@@ -22,6 +22,11 @@ for required in cat jq grep; do
     || block "required executable unavailable: $required"
 done
 
+# Where bash cannot open /dev/fd/N, a process substitution fails like "no
+# match", which would allow everything. Read one known line first.
+grep -q ok < <(printf 'ok\n') \
+  || block "process substitution is unavailable; the guard cannot read the call."
+
 input=$(cat) || block "unable to read hook payload"
 tool_name=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) \
   || block "unable to parse hook payload"

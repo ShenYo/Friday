@@ -1,13 +1,12 @@
 # Dispatch
 
 > **中文摘要**：派工給 subagent 時的共用規則（不含模型名稱）：實作預設派給較便宜的
-> tier、最後由 Commander 決定，四個 tier 的用途、
-> 任務與角色如何對應到 tier、review 與驗證固定走 `strong` 且限流不降級、
+> tier、最後由 Commander 決定，四個 tier 的用途、任務與角色如何對應到 tier、review 與驗證固定走 `strong` 且限流不降級、
 > `escalation` 須先徵得使用者同意、每個寫入 subagent 獨立一個 worktree 與互斥路徑、
 > brief 標頭與回報契約。模型名稱只寫在 `.agents/model-routing.md`（managed core），專案的覆寫列寫在選用的 `.agents/model-routing.local.md`。
 
-Use these rules before the **Commander** (the main session) hands work to a
-subagent. Tasks map to a **tier**, never to a model name. The managed
+Use these rules before the **Commander** (the main session) starts
+implementation or hands work to a subagent. Tasks map to a **tier**, never to a model name. The managed
 [`../model-routing.md`](../model-routing.md) is the only place tiers map to
 vendor models and efforts, and it is Friday's: do not edit it in a project.
 A project that needs a different model or effort writes only the rows it
@@ -31,9 +30,9 @@ dispatched on a guessed tier.
 ## Who does the work
 
 The Commander directs: it plans, decides, integrates, and reviews what comes
-back. By default implementation goes to a subagent on a cheaper tier than the
-Commander's, and so do long mechanical work and heavy reading. The final call
-is the Commander's: when a task is small enough that a brief and a
+back. By default implementation, long mechanical work and heavy reading go to
+a subagent, on the tier [Task to tier](#task-to-tier) gives the task, normally
+cheaper than the Commander's. The final call is the Commander's: when a task is small enough that a brief and a
 verification would cost more than doing it, it does it itself. It also keeps
 the work [Task to tier](#task-to-tier) leaves with it. Doing a task itself
 does not let it certify that work.
@@ -73,7 +72,7 @@ vendor only when the user names it, on the same tier in
 | Batch edits already made elsewhere; tests or checks with a known pass condition | `default` |
 | Search and summarise; implement one specified feature | `default` |
 | Read a large codebase or many files and summarise it | `default` |
-| Debugging an unknown cause; cross-file refactor; architecture | `strong`, kept by the Commander |
+| Debugging an unknown cause; architecture; cross-file refactor that still needs design | `strong`, kept by the Commander |
 | Independent review of this session's work, PR review, fresh verification | `strong`, a fresh agent that did not write it |
 | Planning, splitting, accepting results, Git and GitHub under the safety rules, talking to the user | Commander only |
 

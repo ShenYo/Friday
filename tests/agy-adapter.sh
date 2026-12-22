@@ -272,8 +272,9 @@ fi
 # message: a stub may return before reading its input, and Bash then can report
 # "write error: Broken pipe" on stderr. Cases 12 and 19 run twice: with a small
 # payload, and with one larger than a pipe buffer and SIGPIPE ignored, which
-# forces that error. The forced run makes the adapter deny at its first check,
-# so the small one is what reaches the later branches.
+# forces that error; it must appear in stderr, or the run forced nothing. The
+# forced run makes the adapter deny at its first check. In case 19 the small
+# run's stub drains its input, so that run always reaches the later branches.
 jq_err="$root/jq-stub.err"
 broken_jq_payload=$(agy_run_payload "$repo" "git push --force origin main")
 oversized_jq_payload=$(agy_run_payload "$repo" "git push --force origin main # $(head -c 100000 /dev/zero | tr '\0' a)")
@@ -289,7 +290,8 @@ for size in small oversized; do
     bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$payload" 2>"$jq_err"
   )
   rc=$?
-  if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ]; then
+  if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+    && { [ "$size" = small ] || grep -q 'Broken pipe' "$jq_err"; }; then
     ok "denies with valid JSON when jq exists but fails ($size payload)"
   else
     fail "broken jq test failed ($size payload, rc=$rc, out=$out, stderr=$(<"$jq_err"))"
@@ -474,15 +476,20 @@ for size in small oversized; do
   out=$(
     cd "$hook_cwd"
     payload=$broken_jq_payload
-    if [ "$size" = oversized ]; then trap '' PIPE; payload=$oversized_jq_payload; fi
-    jq() { return 0; }
+    jq() { cat >/dev/null; return 0; }
+    if [ "$size" = oversized ]; then
+      trap '' PIPE
+      payload=$oversized_jq_payload
+      jq() { return 0; }
+    fi
     export -f jq
     bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$payload" 2>"$jq_err"
   )
   rc=$?
   if [ "$rc" -eq 0 ] \
     && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
-    && [ -n "$(printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null)" ]; then
+    && [ -n "$(printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null)" ] \
+    && { [ "$size" = small ] || grep -q 'Broken pipe' "$jq_err"; }; then
     ok "denies with valid JSON when jq exits 0 with empty output ($size payload)"
   else
     fail "empty-output jq test failed ($size payload, rc=$rc, out=$out, stderr=$(<"$jq_err"))"

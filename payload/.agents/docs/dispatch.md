@@ -165,7 +165,9 @@ never staged or committed.
   narrative), and require actual command output (`UNVERIFIED` for any
   applicable check that did not run). Dispatch a reviewer or verifier that runs
   tests or writes mutants in its own worktree or throwaway copy (integrating
-  nothing), and run pure inspection read-only.
+  nothing), and run pure inspection read-only. Pull-request review runs while
+  the pull request stays a draft
+  ([`safety-boundary.md`](git-guideline/safety-boundary.md#draft-first-pull-requests)).
 
 ## Commands
 

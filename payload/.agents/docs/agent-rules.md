@@ -24,7 +24,9 @@ compatible rule.
    **Committing, pushing a non-default branch, and opening a pull request are
    your own call**, on one condition: traceability. One task's context per
    commit, the whole branch belonging to that one task, and the pull request
-   describing exactly the commits on it.
+   describing exactly the commits on it. Open pull requests as drafts and mark
+   them ready only when the owner's turn comes
+   ([`safety-boundary.md`](git-guideline/safety-boundary.md#draft-first-pull-requests)).
    **Check for sensitive information before every commit and before every
    push**, across every commit being pushed rather than only the last. If
    anything is present, stop; report which file and which kind of value

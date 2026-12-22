@@ -68,11 +68,12 @@ the model; none may assume it runs first or that it alone will be heard. On
 Claude Code, hook sources merge rather than override, so a permissive settings
 file cannot lift a guard: `claude --settings <empty>.json` is not a bypass.
 
-The three Git skills that commit, push and open a pull request are the other half.
-[`safety-boundary.md`](../payload/.agents/docs/git-guideline/safety-boundary.md) treats invoking
-`$git-commit`, `$git-push` or `$git-create-pr` as the authorisation for that
-one action in that one turn — so committing and pushing stay deliberate acts
-rather than something an agent drifts into.
+The three Git skills that commit, push and open a pull request are the other
+half: procedures for doing each correctly, not permission to do it. What permits
+the operation is
+[`safety-boundary.md`](../payload/.agents/docs/git-guideline/safety-boundary.md):
+committing, pushing a non-default branch and opening a pull request are the
+agent's own call, under its traceability and sensitive-information rules.
 
 ### The protected-paths guard
 

@@ -148,7 +148,7 @@ bash "$FRIDAY/install.sh" --managed-only "$TARGET"
 and writes the lock. The seeds stay yours, whatever they hold, and the preview
 lists each one so you see what is left to reconcile by hand. A fresh install records
 none of them as offered (`seeds_offered: []`), so the next [propagation](#staying-current)
-offers each missing one once; delete from its branch any you do not want. Over an
+offers each missing one once; delete from its branch any you do not want, unless the body marks it required. Over an
 existing lock, it keeps the seeds that lock already lists, so one you declined stays declined:
 
 ```
@@ -211,7 +211,7 @@ description = "Friday: the lock's sha256 lines, and a hook's deliberately fake t
 paths = ['''^\.friday-lock\.json$''', '''(^|/)\.agents/hooks/check-collaborative-git\.sh$''']
 ```
 
-If your `.gitleaks.toml` uses the older `[allowlist]` table, gitleaks stops with "[allowlist] is deprecated, it cannot be used alongside [[allowlists]]": add those two paths to the `paths` of your `[allowlist]` instead of adding the block.
+If your `.gitleaks.toml` uses the older `[allowlist]` table, do not add the block beside it: gitleaks then stops with "[allowlist] is deprecated, it cannot be used alongside [[allowlists]]". Add those two paths to the `paths` of your `[allowlist]` instead.
 
 The managed `secret-scan.yml` scans the whole Git history, so one old leaked or fixture credential keeps it red until it is
 allowlisted. It runs on a push to `main` only (and on pull requests), on `ubuntu-latest`, so it uses Actions minutes in a
@@ -378,7 +378,7 @@ consumer repository's clone.
    managed-core files that moved. A consumer that is already current is left
    alone. It never overwrites a seed. A seed the consumer lacks is offered
    once, in the same pull request (or a seeds-only one when nothing else moved);
-   delete it from the branch to decline it, and it is not offered again. The
+   delete it from the branch to decline it (not one the body marks required), and it is not offered again. The
    pull request body carries the `### Seed changes` section of every release in
    the consumer's range ([the convention](./CHANGELOG.md#seed-changes)), says in
    one line when no seed changed, and names a release that changed seeds but has

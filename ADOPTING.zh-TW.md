@@ -114,7 +114,7 @@ bash "$FRIDAY/install.sh" --managed-only "$TARGET"
 `--managed-only` 複製 release 的 managed core、執行 `.agents/bin/setup.sh`，並寫入 lock。seeds 不論
 內容為何都仍是你的，預覽會把每一個列出來，讓你看到還有哪些要以人工調和。全新安裝不會把任何 seed 記為
 已提供（`seeds_offered: []`），所以下一次 [propagation](#持續保持最新) 會把缺少的每個 seed 提供一次；
-不要的從該 branch 刪掉。若已有 lock，則保留該 lock 已列出的 seed，所以你拒絕過的仍不會再被提供：
+不要的從該 branch 刪掉（內文標為必要的除外）。若已有 lock，則保留該 lock 已列出的 seed，所以你拒絕過的仍不會再被提供：
 
 ```
 NEW .agents/docs/agent-rules.md
@@ -171,7 +171,7 @@ description = "Friday: the lock's sha256 lines, and a hook's deliberately fake t
 paths = ['''^\.friday-lock\.json$''', '''(^|/)\.agents/hooks/check-collaborative-git\.sh$''']
 ```
 
-如果你的 `.gitleaks.toml` 使用較舊的 `[allowlist]` 表，gitleaks 會停止並顯示 "[allowlist] is deprecated, it cannot be used alongside [[allowlists]]"：請把這兩個路徑加進你的 `[allowlist]` 的 `paths`，而不是加上這個區塊。
+如果你的 `.gitleaks.toml` 使用較舊的 `[allowlist]` 表，不要在它旁邊加上這個區塊，否則 gitleaks 會停止並顯示 "[allowlist] is deprecated, it cannot be used alongside [[allowlists]]"。請改把這兩個路徑加進你的 `[allowlist]` 的 `paths`。
 
 managed 的 `secret-scan.yml` 會掃描整個 Git 歷史，所以一個舊的外洩或 fixture 憑證會讓它一直紅，直到被 allowlist。它只在推送到
 `main`（以及 pull request）時執行，用 `ubuntu-latest`，所以在 private repository 會用掉 Actions 分鐘數。已經在跑 gitleaks 的專案會多一次掃描。
@@ -304,7 +304,7 @@ Friday 發了新 release 之後，會以 pull request 的形式送到每個 cons
    ```
 
    它會在每個落後的 consumer 開一個 pull request，帶上有變動的 managed-core 檔案。已經是最新的 consumer 不會被動到。它絕不覆寫 seed。consumer 缺少的 seed 只會提供一次，放在同一個 pull request（沒有其他變動時則開一個只含 seed 的 pull request）；
-   不要的話從 branch 刪掉，之後不會再提供。pull request 內文會帶上 consumer 所跨 release 範圍內
+   不要的話從 branch 刪掉（內文標為必要的除外），之後不會再提供。pull request 內文會帶上 consumer 所跨 release 範圍內
    每個 release 的 `### Seed changes` 段落（[慣例](./CHANGELOG.md#seed-changes)，英文），沒有 seed 改動時
    用一行說明，若某個 release 改了 seed 卻沒有該段落則指名提醒；consumer 已有的 seed 若要修改，由你親手做。
 3. 想在不改動任何東西的前提下，看每個 consumer 目前的狀況（release tag、讀自其 `origin/main` 的 lock 狀態、

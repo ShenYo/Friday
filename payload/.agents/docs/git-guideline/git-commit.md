@@ -67,7 +67,7 @@ Use `type(scope): summary` (Conventional Commits). Allowed types for this repo:
 
 - (a) `Co-Authored-By` is optional. Add it only when an agent materially
   co-authored the commit; human-driven commits may omit it. When adding it,
-  name the model actually used, e.g. `Co-Authored-By: Claude Sonnet 5`.
+  name the model actually used, e.g. `Co-Authored-By: <model name>`.
 - (b) Before writing the message, run `git status` and `git diff --staged`
   and read the output. The message must describe the actual staged diff, not
   what the conversation intended to do. If they diverge, stop and reconcile
@@ -104,7 +104,7 @@ unit.
 
 Refs #123
 
-Co-Authored-By: Claude Sonnet 5
+Co-Authored-By: <model name>
 ```
 
 **Good — docs-only, summary line only:**

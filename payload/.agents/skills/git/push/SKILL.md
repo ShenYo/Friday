@@ -26,6 +26,10 @@ and confirm no commit going out carries sensitive information.
 
 1. If the current branch already has an upstream, run `git push`.
 2. Otherwise run `git push --set-upstream origin <current-branch>`.
-3. Never use `--force`, `--force-with-lease`, deletion refspecs, tags, or a
-   different remote unless the user explicitly names that action.
+3. Never force-push (`--force`, `--force-with-lease`, a `+` refspec) or delete
+   a remote branch or tag, even when the user asks: the safety boundary
+   prohibits both for agents. Name the exact command and target for the user
+   to run. Push a tag, including through `--tags`, `--follow-tags` or
+   `push.followTags`, only when the user names the tag and its commit in the
+   current turn, and use a different remote only when the user names it.
 4. Run `git status -sb` after a successful push and report the remote branch.

@@ -121,9 +121,8 @@ Each step ends on the condition that says it is done.
   personal repository: a consumer must not learn which one a machine has.
 - **A merged pull request can be missing its last commit.** GitHub can keep
   reporting a PR's old head for a while after a push has moved the branch, and
-  a merge taken then uses the old head. #24's merge commit `582a286` was built
-  from head `77b2dc2`, so `f9868c3` was left out. Merge with the head you mean
-  to merge, read from the **remote** branch:
+  a merge taken then uses the old head. Merge with the head you mean to merge,
+  read from the **remote** branch:
 
   ```sh
   gh pr merge <n> --match-head-commit "$(git ls-remote origin refs/heads/<branch> | cut -f1)"

@@ -64,7 +64,7 @@ git add '[k].pem'
 : > "$(printf 'A\tk.pem')"
 expect "a staged name is not expanded as a glob" 1 "'[k].pem' $kind"
 
-for name in '憑證.pem' 'é/.env' "$(printf 'a\tb/.env')" 'quo"te.key' 'back\slash.p12'; do
+for name in '憑證.pem' 'é/.env' "$(printf 'a\tb/.env')" 'quo"te.key' 'back\slash.p12' "$(printf '.env.a\tb')"; do
   repo=$((${repo:-0} + 1))
   new_repo "quoted$repo"
   case "$name" in */*) mkdir "${name%/*}" ;; esac
@@ -161,7 +161,7 @@ no_temp='(version 1)(allow default)(deny file-write* (subpath "/private/tmp") (s
 if ! command -v sandbox-exec >/dev/null 2>&1; then
   echo "SKIP: no sandbox-exec here; the case without a temporary file did not run"
 else
-  expect "without a temporary file a staged secret is still refused" 1 "COMMIT REFUSED" \
+  expect "without a temporary file a staged secret is still refused" 1 "unable to read the secret rules" \
     env TMPDIR=/private/tmp sandbox-exec -p "$no_temp"
 fi
 

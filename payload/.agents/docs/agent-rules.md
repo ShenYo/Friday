@@ -55,9 +55,10 @@ compatible rule.
    [in Friday](https://github.com/ShenYo/Friday/blob/main/payload/.agents/docs/testing.md)
    where this repository does not ship it.
 8. **Dispatch.** By default the main session hands implementation to a
-   subagent on a cheaper tier; it has the final call and may do a small task
-   itself. Before implementing, or handing work to a subagent, read
-   [`dispatch.md`](dispatch.md) for who does the work, tiers, worktree
-   isolation, the brief header, and the report contract. Models are named only in the managed
-   [`../model-routing.md`](../model-routing.md), plus the project's optional
-   `.agents/model-routing.local.md` overrides.
+   subagent, normally on a cheaper tier; it has the final call and may do a
+   small task itself. A session working from a dispatch brief is the assignee
+   and does the work itself. Before implementing, or handing work to a
+   subagent, read [`dispatch.md`](dispatch.md) for who does the work, tiers,
+   worktree isolation, the brief header, and the report contract. Models are
+   named only in the managed [`../model-routing.md`](../model-routing.md), plus
+   the project's optional `.agents/model-routing.local.md` overrides.

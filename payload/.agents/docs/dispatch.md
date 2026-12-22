@@ -6,7 +6,8 @@
 > brief 標頭與回報契約。模型名稱只寫在 `.agents/model-routing.md`（managed core），專案的覆寫列寫在選用的 `.agents/model-routing.local.md`。
 
 Use these rules before the **Commander** (the main session) starts
-implementation or hands work to a subagent. Tasks map to a **tier**, never to a model name. The managed
+implementation or hands work to a subagent. Tasks map to a **tier**, never to a
+model name. The managed
 [`../model-routing.md`](../model-routing.md) is the only place tiers map to
 vendor models and efforts, and it is Friday's: do not edit it in a project.
 A project that needs a different model or effort writes only the rows it
@@ -32,10 +33,12 @@ dispatched on a guessed tier.
 The Commander directs: it plans, decides, integrates, and reviews what comes
 back. By default implementation, long mechanical work and heavy reading go to
 a subagent, on the tier [Task to tier](#task-to-tier) gives the task, normally
-cheaper than the Commander's. The final call is the Commander's: when a task is small enough that a brief and a
-verification would cost more than doing it, it does it itself. It also keeps
-the work [Task to tier](#task-to-tier) leaves with it. Doing a task itself
-does not let it certify that work.
+cheaper than the Commander's. The final call is the Commander's: when a task is
+small enough that a brief and a verification would cost more than doing it, it
+does it itself. It also keeps the work [Task to tier](#task-to-tier) leaves
+with it. Doing a task itself does not let it certify that work. A session
+working from a dispatch brief is the assignee, not the Commander: it does the
+work itself.
 
 ## Tiers
 
@@ -43,7 +46,7 @@ does not let it certify that work.
 | --- | --- |
 | `fast` | Mechanical, small, easy to verify |
 | `default` | Ordinary implementation |
-| `strong` | Reasoning, cross-file or high-risk work, independent review |
+| `strong` | Reasoning, high-risk work, cross-file work that still needs design, independent review |
 | `escalation` | Only after the Commander itself has failed; asked of the user first, never dispatched unasked |
 
 ## Roles

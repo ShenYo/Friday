@@ -268,20 +268,35 @@ else
   fail "guard timeout test failed (rc=$rc, elapsed=${elapsed}s, out=$out)"
 fi
 
-# 12. Broken jq (exists but fails) -> valid JSON deny
+# A case that stubs jq parses stdout only and keeps stderr for its failure
+# message: a stub may return before reading its input, and Bash then can report
+# "write error: Broken pipe" on stderr. Cases 12 and 19 run twice: with a small
+# payload, and with one larger than a pipe buffer and SIGPIPE ignored, which
+# forces that error; it must appear in stderr, or the run forced nothing. The
+# forced run makes the adapter deny at its first check. In case 19 the small
+# run's stub drains its input, so that run always reaches the later branches.
+jq_err="$root/jq-stub.err"
 broken_jq_payload=$(agy_run_payload "$repo" "git push --force origin main")
-out=$(
-  cd "$hook_cwd"
-  jq() { return 1; }
-  export -f jq
-  bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$broken_jq_payload" 2>&1
-)
-rc=$?
-if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ]; then
-  ok "denies with valid JSON when jq exists but fails"
-else
-  fail "broken jq test failed (rc=$rc, out=$out)"
-fi
+oversized_jq_payload=$(agy_run_payload "$repo" "git push --force origin main # $(head -c 100000 /dev/zero | tr '\0' a)")
+
+# 12. Broken jq (exists but fails) -> valid JSON deny
+for size in small oversized; do
+  out=$(
+    cd "$hook_cwd"
+    payload=$broken_jq_payload
+    if [ "$size" = oversized ]; then trap '' PIPE; payload=$oversized_jq_payload; fi
+    jq() { return 1; }
+    export -f jq
+    bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$payload" 2>"$jq_err"
+  )
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+    && { [ "$size" = small ] || grep -q 'Broken pipe' "$jq_err"; }; then
+    ok "denies with valid JSON when jq exists but fails ($size payload)"
+  else
+    fail "broken jq test failed ($size payload, rc=$rc, out=$out, stderr=$(<"$jq_err"))"
+  fi
+done
 
 # 13. Missing jq -> static valid JSON deny (kills m11)
 pwd_payload=$(agy_run_payload "$repo" "pwd")
@@ -457,20 +472,29 @@ expect_deny "denies CommandLine containing DEL" "$hook_cwd" \
   "control characters"
 
 # 19. Broken jq that exits 0 with empty output (M06)
-out=$(
-  cd "$hook_cwd"
-  jq() { return 0; }
-  export -f jq
-  bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$broken_jq_payload" 2>&1
-)
-rc=$?
-if [ "$rc" -eq 0 ] \
-  && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
-  && [ -n "$(printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null)" ]; then
-  ok "denies with valid JSON when jq exits 0 with empty output"
-else
-  fail "empty-output jq test failed (rc=$rc, out=$out)"
-fi
+for size in small oversized; do
+  out=$(
+    cd "$hook_cwd"
+    payload=$broken_jq_payload
+    jq() { cat >/dev/null; return 0; }
+    if [ "$size" = oversized ]; then
+      trap '' PIPE
+      payload=$oversized_jq_payload
+      jq() { return 0; }
+    fi
+    export -f jq
+    bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$payload" 2>"$jq_err"
+  )
+  rc=$?
+  if [ "$rc" -eq 0 ] \
+    && [ "$(printf '%s' "$out" | jq -r '.decision // ""' 2>/dev/null)" = deny ] \
+    && [ -n "$(printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null)" ] \
+    && { [ "$size" = small ] || grep -q 'Broken pipe' "$jq_err"; }; then
+    ok "denies with valid JSON when jq exits 0 with empty output ($size payload)"
+  else
+    fail "empty-output jq test failed ($size payload, rc=$rc, out=$out, stderr=$(<"$jq_err"))"
+  fi
+done
 
 # 20. Symlink invocation from another directory (M08)
 elsewhere="$root/elsewhere"
@@ -797,7 +821,7 @@ out=$(
     command jq "$@"
   }
   export -f jq
-  bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$force_payload" 2>&1
+  bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$force_payload" 2>"$jq_err"
 )
 rc=$?
 if [ "$rc" -eq 0 ] \
@@ -805,7 +829,7 @@ if [ "$rc" -eq 0 ] \
   && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "jq failed"; then
   ok "deny() falls back when jq -cn returns non-JSON with exit 0"
 else
-  fail "deny() malformed jq output check failed (rc=$rc, out=$out)"
+  fail "deny() malformed jq output check failed (rc=$rc, out=$out, stderr=$(<"$jq_err"))"
 fi
 
 out=$(
@@ -818,7 +842,7 @@ out=$(
     command jq "$@"
   }
   export -f jq
-  bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$force_payload" 2>&1
+  bash "$hook_cwd/hooks/agy-pretool-adapter.sh" <<< "$force_payload" 2>"$jq_err"
 )
 rc=$?
 if [ "$rc" -eq 0 ] \
@@ -826,7 +850,7 @@ if [ "$rc" -eq 0 ] \
   && printf '%s' "$out" | jq -r '.reason // ""' 2>/dev/null | grep -Fq "jq failed"; then
   ok "deny() falls back when jq -cn returns non-deny JSON"
 else
-  fail "deny() non-deny JSON check failed (rc=$rc, out=$out)"
+  fail "deny() non-deny JSON check failed (rc=$rc, out=$out, stderr=$(<"$jq_err"))"
 fi
 
 # 31. Builtin stdin reader works without cat, drains large input under pipefail, and denies NUL (kills S2)
@@ -908,7 +932,7 @@ out=$(
     command jq "$@"
   }
   export -f jq
-  AGY_ADAPTER_TIMEOUT=1 bash "$pre_repo/.agents/hooks/agy-pretool-adapter.sh" <<< "$pre_payload" 2>&1
+  AGY_ADAPTER_TIMEOUT=1 bash "$pre_repo/.agents/hooks/agy-pretool-adapter.sh" <<< "$pre_payload" 2>"$jq_err"
 )
 rc=$?
 if [ "$rc" -eq 0 ] \
@@ -917,7 +941,7 @@ if [ "$rc" -eq 0 ] \
   && [ ! -f "$pre_g1_ran" ]; then
   ok "denies before starting guard 1 when preprocessing exceeds deadline"
 else
-  fail "preprocessing deadline test failed (rc=$rc, g1_ran=$(test -f "$pre_g1_ran" && echo yes || echo no), out=$out)"
+  fail "preprocessing deadline test failed (rc=$rc, g1_ran=$(test -f "$pre_g1_ran" && echo yes || echo no), out=$out, stderr=$(<"$jq_err"))"
 fi
 
 # 33. Missing sleep denies up front (kills S4a) and broken sleep in watcher fails closed (kills S4b)

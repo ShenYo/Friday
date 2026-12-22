@@ -270,6 +270,41 @@ EOF
 run
 check "the last entry of a file does not take a section from the next file" bash -c "[ $rc = 1 ] && grep -q 'FAIL v1.2.0' '$r/out'"
 
+# 15. The floor tag is found however long the tag list is (#141). The stand-in
+#     git adds release names after it, more than a pipe holds, so a reader that
+#     stops at its first match always leaves the writer with a closed pipe.
+new_repo; edit seed.md before-the-floor; tag v1.1.1; edit managed.md one; entry "v1.2.0 (2026-02-01)" no-section; tag v1.2.0
+mkdir "$r/shim"
+cat > "$r/shim/git" <<EOF
+#!/usr/bin/env bash
+"$(command -v git)" "\$@" || exit
+case " \$* " in
+  *' --merged '*) ;;
+  *' tag -l '*' --sort=v:refname '*)
+    long=\$(printf '%060000d' 0)
+    for i in 1 2 3 4 5 6 7 8; do printf 'v9.%s%s.0\n' "\$i" "\$long"; done ;;
+esac
+EOF
+chmod +x "$r/shim/git"
+PATH="$r/shim:$PATH" run
+check "a long tag list: the floor tag is still found" bash -c "[ $rc = 0 ] && ! grep -q 'no v1.2.0 tag' '$r/out'"
+
+# 16. A field is found however long the section is after it.
+new_repo; edit seed.md one; tag v1.2.0
+filler=$(awk 'BEGIN { for (i = 0; i < 6000; i++) print "  filler filler filler filler filler filler" }')
+setlog <<EOF
+# v1
+
+## v1.2.0 (2026-02-01)
+
+$SECTION
+$filler
+
+## v1.1.0 (2026-01-01)
+EOF
+run
+check "a long section: every field is still found" bash -c "[ $rc = 0 ] && grep -q 'ok   v1.2.0' '$r/out'"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

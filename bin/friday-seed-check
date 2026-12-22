@@ -91,7 +91,9 @@ verify() {
   fi
   local bad=0
   for f in "${FIELDS[@]}"; do
-    if ! printf '%s\n' "$section" | grep -Eq "^- \*\*$f:\*\*[[:space:]]*[^[:space:]]"; then
+    # A here-string, not a pipe into `grep -q`: grep exits at its first match,
+    # the writer dies of SIGPIPE, and under pipefail the test says no match.
+    if ! grep -Eq "^- \*\*$f:\*\*[[:space:]]*[^[:space:]]" <<< "$section"; then
       echo "FAIL $label: the Seed changes section of $entry has no '- **$f:** <text>' field"
       failures=$((failures + 1)); bad=1
     fi
@@ -111,7 +113,8 @@ prev_release() {
 # From FLOOR on. A repository without that tag began after the rule, so every
 # release it has is held to it.
 started=0
-if ! printf '%s\n' "$tags" | grep -qx "$FLOOR"; then
+# Asked of Git, not searched for in a pipe (see verify).
+if ! g rev-parse -q --verify "refs/tags/$FLOOR" >/dev/null; then
   started=1
   echo "note: no $FLOOR tag here, so every release tag is checked"
 fi

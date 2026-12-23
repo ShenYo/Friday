@@ -32,7 +32,7 @@ a short list that changes nothing (`cd`, `pwd`, `true`, `echo`, `cat`, `head`,
 `tail`, `wc`, and `git status`, `git log --oneline`, `git worktree list`,
 `git branch` and `git remote` as listings). So the prompt names every change the
 line makes. Anything else beside such a command is refused: another command, a
-variable or substitution, a group, a comment, a heredoc, a redirection to a
+variable (but `$?` after `echo`) or substitution, a group, a comment, a heredoc, a redirection to a
 file, a forced, recursive or abbreviated option. The agent then runs that Git
 command on its own line.
 Codex and `agy` refuse all of these.

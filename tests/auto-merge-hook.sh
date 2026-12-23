@@ -534,6 +534,8 @@ for command in \
   '(git branch -d x)' 'git "rm" a' 'git add . && git branch -d x' 'gh pr view 1 && git branch -d x' \
   'git branch -d x; echo "$(git push -f)"' 'git branch -d x; echo a >f' 'git branch -d x; cat <f' \
   $'git branch -d x \\\n-D y' "git branch -d x; echo 'a; git push -f'" 'f() { ./run; }; git branch -d x' \
+  'git worktree remove w && git tag v2' 'git branch -d x; git branch y main' \
+  'git branch -d x; git branch 12>/dev/null' 'git branch -d x 12>/dev/null' \
   'echo git rm a' 'git branch -d x; git branch -m' \
   'git branch -d x; A=1 git status' 'git rm "-f" a' 'git rm "!x" a' $'git branch\r-d x'; do
   refused "$command"

@@ -579,7 +579,8 @@ candidate_patterns=(
 )
 # The `&` or `|` of a redirection ends no command, so it goes before the text is
 # cut there.
-harmless='([0-9]*>&[0-9]+|[0-9]*[<>]&-|(&|[0-9]*)>>?[[:space:]]*/dev/null)'
+# One digit: zsh reads more of them as a word.
+harmless='([0-9]?>&[0-9]+|[0-9]?[<>]&-|(&|[0-9]?)>>?[[:space:]]*/dev/null)'
 segments=$(printf '%s\n' "$split_copy" \
   | sed -E -e "s#(${harmless}[[:space:]]*)+([;|&)]|\$)# \\4#g" \
     -e 's/&>>?/>/g' -e 's/>&/>/g' -e 's/<&/</g' -e 's/>\|/>/g' \
@@ -612,8 +613,8 @@ b=$'[ \t]'
 value="([[:alnum:]_./@:~][][:alnum:]_./@:~%+,=*?-]*|\"[^]\"\$\`\\!-][^\"\$\`\\!]*\"|'[^'-][^']*')"
 git_plain="^${b}*git(${b}+(--no-pager|-C${b}+${value}))*${b}+"
 forms=(
-  'delete a local branch' "branch(${b}+(-[dDrq]|--delete|--remotes|--quiet|--|${value}))+"
-  'delete a local tag' "tag(${b}+(-d|--delete|--|${value}))+"
+  'delete a local branch' "branch(${b}+(-[rq]|--remotes|--quiet))*${b}+(-[dD]|--delete)(${b}+(-[dDrq]|--delete|--remotes|--quiet|--|${value}))+"
+  'delete a local tag' "tag${b}+(-d|--delete)(${b}+(--|${value}))+"
   'remove a worktree (its ignored files go too, and Git cannot restore them)' "worktree${b}+remove(${b}+(--|${value}))+"
   'remove tracked files' "rm(${b}+(--cached|--quiet|--dry-run|--ignore-unmatch|-[qn]|--|${value}))+"
   'remove a remote (its URL is not kept, so note it first)' "remote(${b}+(-v|--verbose))*${b}+(remove|rm)(${b}+${value})+"
@@ -628,7 +629,7 @@ plain=(
   -e "${git_plain}(status|worktree${b}+list|branch|remote)(${b}+(-[abrsv]|-vv|-sb|--short|--porcelain|--list|--show-current))*${b}*\$"
   -e "${git_plain}log(${b}+(--oneline|-[0-9]+))*${b}*\$"
 )
-typed=$(printf '%s\n' "$command" | sed -E -e "s#(${harmless}[[:space:]]*)+([;|&]|\$)# \\4#g" \
+typed=$(printf '%s\n' "$command" | sed -E -e "s#(${b}+${harmless})+${b}*([;|&]|\$)# \\4#g" \
   | tr ';|&' '\n\n\n') || block "cannot read the command; refusing it."
 operations=''
 for ((i = 0; i < ${#forms[@]}; i += 2)); do

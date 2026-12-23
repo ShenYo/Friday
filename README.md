@@ -17,14 +17,16 @@
   releases* (advanced): see
   [Cutting releases from a fork](./ADOPTING.md#cutting-releases-from-a-fork).
 - **Support.** macOS and Claude Code first. Codex is pending. Linux and Windows
-  are not supported, and CI runs the test suites on macOS only
-  ([#124](https://github.com/ShenYo/Friday/issues/124)).
+  are not supported ([#124](https://github.com/ShenYo/Friday/issues/124)): CI
+  runs the test suites on ubuntu for pull requests, and on macOS after a merge
+  and for a pull request that changes the payload
+  (Markdown aside), `bin/` or `install.sh`.
 - **Prerequisites.** Git, Bash and `jq` (`friday-propagate` also needs `gh`,
   authenticated, with push access to each consumer, to open pull requests;
   the `agy` hook adapter also needs `mktemp`, `perl`, and `sleep`, and denies
   every `agy` `run_command` if any required tool is missing).
-  CI runs the test suites under Bash 3.2, which macOS ships; Bash 5 is not
-  tested while Linux is paused.
+  The macOS run tests under Bash 3.2, which macOS ships, and the ubuntu run
+  under Bash 5.
 - **What you can rely on.** Releases are versioned `vMAJOR.MINOR.PATCH`, but
   this is not strict semantic versioning: any release that changes a
   consumer-owned seed, a PATCH included, needs a hand edit, which its Seed
@@ -92,7 +94,7 @@ In place:
   and offers once each seed that consumer lacks; `friday-lock check` reports a consumer's own state,
   which this README does not track. `.agents/hooks.json` and `.gitleaks.toml` must be kept when
   offered, as the self-check and the secret scan need them (see [Seeds lag by design](./docs/architecture.md#seeds-lag-by-design)).
-- CI is required on `main`: the test suites on macOS, shellcheck, and gitleaks
+- CI is required on `main`: the test suites on ubuntu, shellcheck, and gitleaks
   ([`ci.yml`](./.github/workflows/ci.yml)).
 
 Known limits and open work:

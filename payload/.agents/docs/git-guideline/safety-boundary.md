@@ -182,6 +182,23 @@ that their decision is needed.
    `gh pr ready`, `gh pr ready --undo`, or the fallback label edit fails, read
    back `gh pr view <n> -R <owner>/<repo> --json isDraft,labels` and confirm the
    draft/label state before deciding what happened.
+
+   `gh pr checks` does not list a required check that never ran, so all listed
+   checks passing does not show the gap. Once they finish, and again just before
+   marking ready, compare them with the required checks. Rulesets and classic
+   branch protection each have their own call (URL-encode `<base>`):
+
+   ```sh
+   gh api "repos/<owner>/<repo>/rules/branches/<base>?per_page=100"
+   gh api "repos/<owner>/<repo>/branches/<base>" --jq .protection.required_status_checks.contexts
+   ```
+
+   If one is missing and the workflow job that runs it is on the base branch but
+   not on this head, merge the base branch in, push, then re-verify and lock the
+   new head. If it is missing for another reason, or still missing after that
+   merge, go on to step 4; one still missing after that step's wait counts as
+   still skipped. Where a call fails, a 403 included, name the comparison under
+   "Not verified"; that alone does not need the owner's decision.
 4. **Mark ready, wait, then pick the end state.** Unless a check already failed
    on the locked `head` (go straight to the first branch), mark ready
    (`gh pr ready <n> -R <owner>/<repo>`) and wait for the checks and review bots

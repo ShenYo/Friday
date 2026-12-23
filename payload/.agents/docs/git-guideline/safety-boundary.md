@@ -182,6 +182,15 @@ that their decision is needed.
    `gh pr ready`, `gh pr ready --undo`, or the fallback label edit fails, read
    back `gh pr view <n> -R <owner>/<repo> --json isDraft,labels` and confirm the
    draft/label state before deciding what happened.
+
+   `gh pr checks` does not list a required check that never ran, so all listed
+   checks passing does not show the gap. Once they finish, and again just before
+   marking ready, compare them with the required checks
+   (`gh api "repos/<owner>/<repo>/rules/branches/<base>"`; where that fails, a
+   403 included, name the comparison under "Not verified"). If one is missing
+   because the base branch gained the workflow job that runs it after this head
+   was pushed, merge the base branch in, push, and lock the new head. One
+   missing for any other reason counts as still skipped in step 4.
 4. **Mark ready, wait, then pick the end state.** Unless a check already failed
    on the locked `head` (go straight to the first branch), mark ready
    (`gh pr ready <n> -R <owner>/<repo>`) and wait for the checks and review bots

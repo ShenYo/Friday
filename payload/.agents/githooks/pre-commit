@@ -72,8 +72,10 @@ git rev-parse --git-dir >/dev/null 2>&1 \
 # --text defeats two evasions: a NUL byte anywhere in the file, and a
 # `-diff` gitattribute, both of which otherwise produce no + lines to scan.
 # ACMRT keeps renames and type changes, which a filter of d alone dropped.
-staged_diff=$(git diff --cached --no-color --text --diff-filter=ACMRT -U0 \
-  --src-prefix=a/ --dst-prefix=b/ 2>/dev/null) \
+# --no-ext-diff and --no-textconv: a tool from diff.external, GIT_EXTERNAL_DIFF
+# or a diff driver would replace Git's output, and with it the + lines.
+staged_diff=$(git diff --cached --no-color --text --no-ext-diff --no-textconv \
+  --diff-filter=ACMRT -U0 --src-prefix=a/ --dst-prefix=b/ 2>/dev/null) \
   || refuse "unable to read the staged diff (failing closed)"
 
 # This file is the rule table, so its own added lines are patterns by

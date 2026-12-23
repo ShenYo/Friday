@@ -165,5 +165,50 @@ else
     env TMPDIR=/private/tmp sandbox-exec -p "$no_temp"
 fi
 
+# A tool that replaces Git's diff, and here prints nothing, must not blind the
+# scan (#149). `true` is that tool.
+blinded() { # <repo> <label> [command prefix...]; the setting is already made
+  local label=$2
+  shift 2
+  echo plain > notes
+  git add notes
+  expect "an ordinary commit passes with $label" 0 "" "$@"
+  printf 'password = "%s%s"\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up
+  git add settings
+  expect "a staged secret is refused with $label" 1 "look like they carry a secret" "$@"
+}
+new_repo external
+git config diff.external true
+blinded external "diff.external set"
+
+new_repo external-env
+blinded external-env "GIT_EXTERNAL_DIFF set" env GIT_EXTERNAL_DIFF=true
+
+new_repo textconv
+git config diff.blind.textconv true
+echo '* diff=blind' > .gitattributes
+blinded textconv "a textconv driver"
+
+new_repo driver
+git config diff.blind.command true
+echo '* diff=blind' > .gitattributes
+blinded driver "a diff driver command"
+
+# commit-msg counts the changed lines to ask for a body. Under
+# diff.renames=copies a copied file must still count.
+hook=$root/payload/.agents/githooks/commit-msg
+new_repo copy-count
+git config diff.renames copies
+seq 1 100 > source
+commit_all
+echo 'chore: add a second list' > "$work/message"
+message() { "$1" "$work/message"; } # run takes the hook as the last word
+echo 101 >> source
+git add source
+expect "an ordinary commit needs no body with diff.renames=copies" 0 "" message
+cp source copy
+git add copy
+expect "a copied file counts toward the body rule" 1 "with no body" message
+
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"

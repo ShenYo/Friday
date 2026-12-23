@@ -19,3 +19,8 @@ an existing project are left byte for byte alone. It prints `all N passed`.
 
 [`tests/setup.sh`](../tests/setup.sh) proves the setup script case by case, each
 in a scratch clone, and prints `all N passed`.
+
+[`tests/pre-commit.sh`](../tests/pre-commit.sh) proves the shipped `pre-commit`
+in scratch repositories: a new file named like a credential is refused, however
+Git spells its name, and so is a commit whose names or secret rules the hook
+cannot read. It prints `all passed`.

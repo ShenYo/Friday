@@ -111,6 +111,71 @@ for allowed in \
   expect "ordinary read is allowed: $allowed" 0 "" "$allowed"
 done
 
+# gh takes flags before its subcommand and between its words, so no rule may
+# depend on the words being adjacent.
+for bad in \
+  'gh -R o/r pr merge 12' \
+  'gh -Ro/r pr merge 12' \
+  'gh --repo o/r pr merge 12' \
+  'gh --repo=o/r pr merge 12' \
+  'gh -R "o/r" pr merge 12' \
+  "gh --repo='o/r' pr merge 12" \
+  'gh -R o/r -t title pr merge 12' \
+  'gh pr -R o/r merge 12' \
+  'gh -R o/r pr merge 12 --auto --squash' \
+  'gh -R o/r pr merge 12 --disable-auto' \
+  'gh -R o/r pr close 12' \
+  'gh pr --repo o/r reopen 12' \
+  'gh --auto=true pr ready 12' \
+  'gh -R o/r repo edit --auto' \
+  'gh -R o/r repo delete o/r --yes' \
+  'gh repo --yes=true delete o/r' \
+  'gh release delete v1' \
+  'gh -R o/r release delete v1 --yes' \
+  'gh release --repo=o/r delete v1' \
+  'gh release delete-asset v1 app.zip' \
+  'gh -R o/r release delete-asset v1 app.zip' \
+  'gh -X DELETE api repos/o/r' \
+  'gh --method=DELETE api repos/o/r' \
+  'gh -XDELETE api repos/o/r' \
+  'gh -q .x api -X DELETE repos/o/r' \
+  'gh -X PUT api repos/o/r/pulls/12/merge' \
+  "gh -f query='mutation{mergePullRequest(input:{})}' api graphql" \
+  'gh -f "query=mutation{enablePullRequestAutoMerge(input:{})}" api graphql' \
+  '\gh -R o/r pr merge 12' \
+  '/opt/homebrew/bin/gh -R o/r pr close 12' \
+  '"gh" -R o/r pr merge 12' \
+  "'gh' pr --repo \"o/r\" merge 12" \
+  '"gh" -R o/r pr ready 12 --auto'; do
+  expect "blocked with flags in between: $bad" 2 "BLOCKED" "$bad"
+done
+for allowed in \
+  'gh -R o/r pr view 12' \
+  'gh pr -R o/r view 12' \
+  'gh -R o/r pr create --title "merge the docs"' \
+  'gh -R o/r issue list --search "pr merge"' \
+  'gh -R o/r pr create --title "do not merge yet"' \
+  'gh -R o/r issue list --search "pr merge queue"' \
+  'gh -R o/r issue comment 3 --body "then gh pr merge 12"' \
+  'gh -R o/r release view v1' \
+  'gh release view delete' \
+  'gh -R o/r repo view' \
+  'gh -X GET api repos/o/r' \
+  'gh -f "query={viewer{login}}" api graphql' \
+  'gh -R o/r pr checks 12 && grep -r delete docs' \
+  'git config --get core.hooksPath' \
+  'git config core.hooksPath'; do
+  expect "allowed with flags in between: $allowed" 0 "" "$allowed"
+done
+for bad in \
+  'git config core.hooksPath /dev/null' \
+  'git config --get core.hooksPath && git config core.hooksPath /tmp/x' \
+  'git config --get core.hooksPath; gh pr merge 12' \
+  $'git config --get core.hooksPath\ngh pr merge 12' \
+  'git config --unset core.hooksPath'; do
+  expect "a hooks path command that is not the plain read stays blocked: $bad" 2 "BLOCKED" "$bad"
+done
+
 rm -f "$stub"
 expect "a missing check script blocks the armed form" 2 "check-auto-merge is missing" "$armed"
 

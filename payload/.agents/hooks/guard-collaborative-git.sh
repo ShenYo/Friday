@@ -98,6 +98,12 @@ disable_auto_form='^gh pr merge [0-9]+ --disable-auto( -R [A-Za-z0-9_-][A-Za-z0-
 if [[ $command =~ $disable_auto_form ]]; then
   exit 0
 fi
+# Reading the hooks path changes nothing, and the pattern on the config key
+# below cannot tell a read from a write. Only these two whole commands pass.
+read_hooks_path_form='^git config (--get )?core\.hooksPath$'
+if [[ $command =~ $read_hooks_path_form ]]; then
+  exit 0
+fi
 if [[ $command =~ $auto_merge_form ]]; then
   merge_number=${BASH_REMATCH[1]}
   merge_repo=${BASH_REMATCH[2]}
@@ -118,14 +124,24 @@ if [[ $command =~ $auto_merge_form ]]; then
   block "'$command' is refused: ${auto_merge_reason:-check-auto-merge failed}. Leave the merge to a person and say in the pull request which condition failed."
 fi
 
+# `gh` takes flags before its subcommand and between its words, as in
+# `gh -R o/r pr merge 12` and `gh pr --repo=o/r merge 12`, so every gh rule
+# below allows for them there. A flag may take the next word as its value. These
+# match nothing as well, so a rule still matches what it matched without them.
+# The first is for scan_command, the second for the raw command, where a value
+# may still be quoted.
+gh_flags='([[:space:]]+-[^[:space:];|&]*([[:space:]]+[^-[:space:];|&][^[:space:];|&]*)?)*'
+raw_word='([^[:space:];|&"'"'"']|"[^"]*"|'"'"'[^'"'"']*'"'"')'
+gh_flags_raw="([[:space:]]+-${raw_word}*([[:space:]]+([^-[:space:];|&\"']|\"[^\"]*\"|'[^']*')${raw_word}*)?)*"
+
 # `gh` can be spelled so that the patterns below, which look for a bare `gh`
 # word, miss it: a quoted `"gh"` (the quote removal above turns it into a
 # placeholder), `\gh`, or a path such as /opt/homebrew/bin/gh. The patterns
 # below also match the last two. The quoted spellings are matched here, on the
 # raw command, and refused for every merge or arming form.
 quoted_gh='(^|[[:space:];|&])["'"'"']([^"'"'"'[:space:]]*/)?gh["'"'"']'
-if [[ $command =~ ${quoted_gh}[[:space:]]+pr[[:space:]]+merge ||
-  $command =~ ${quoted_gh}[[:space:]]+(pr|repo)[[:space:]].*--auto ]]; then
+if [[ $command =~ ${quoted_gh}${gh_flags_raw}[[:space:]]+pr${gh_flags_raw}[[:space:]]+merge ||
+  $command =~ ${quoted_gh}${gh_flags_raw}[[:space:]]+(pr|repo)[[:space:]].*--auto ]]; then
   block "'$command' is refused: write gh unquoted and without a path, so that the guard can read it. Arm auto-merge only as 'gh pr merge <n> --auto --squash -R owner/repo'."
 fi
 
@@ -136,8 +152,11 @@ fi
 # and the name), so a read of another endpoint followed by a grep for the name
 # is not refused. `pulls/<anything>/merge` catches `$n` and `${n}` too.
 nl=$'\n'
-api_merge='(^|[^[:alnum:]_])gh["'"'"']?[[:space:]]+api[[:space:]][^;|&'"$nl"']*(enablePullRequestAutoMerge|mergePullRequest|pulls/[^/[:space:]]+/merge([^[:alnum:]_-]|$))'
-if [[ $command =~ $api_merge ]]; then
+api_name='(enablePullRequestAutoMerge|mergePullRequest)'
+api_merge='(^|[^[:alnum:]_])gh["'"'"']?'"$gh_flags_raw"'[[:space:]]+api[[:space:]][^;|&'"$nl"']*('"$api_name"'|pulls/[^/[:space:]]+/merge([^[:alnum:]_-]|$))'
+# A field may also come before `api`, so a mutation named there counts too.
+api_field='(^|[^[:alnum:]_])gh["'"'"']?'"$gh_flags_raw"'[[:space:]]+(-f|-F|--field|--raw-field)[=[:space:]]*[^[:space:];|&"'"'"']*("[^"]*|'"'"'[^'"'"']*)?'"$api_name"'.*[[:space:]]api([[:space:]]|$)'
+if [[ $command =~ $api_merge || $command =~ $api_field ]]; then
   block "'$command' is refused: merging and arming auto-merge through gh api is never allowed. Merge or arm only through the plain 'gh pr merge <n> --auto --squash -R owner/repo' form, which checks the repository first."
 fi
 
@@ -157,18 +176,6 @@ blocked_patterns=(
   "git[[:space:]][^;|&]*worktree[[:space:]]+remove([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*remote[[:space:]]+(remove|set-url)([[:space:];|&]|\$)"
   "(^|[[:space:];|&])find[[:space:]][^;|&]*-delete([[:space:];|&]|\$)"
-  "(^|[[:space:];|&\\/])gh[[:space:]]+repo[[:space:]]+delete([[:space:];|&]|\$)"
-  "(^|[[:space:];|&\\/])gh[[:space:]]+api[^;|&]*(-X(=|[[:space:]]*)DELETE|--method(=|[[:space:]]+)DELETE)([[:space:];|&]|\$)"
-  # Human-review checkpoints. Not irreversible; reserved because integrating a
-  # change, delegating that decision to CI, or altering a shared review
-  # artifact is a person's call however many automated checks passed.
-  # Approving a pull request is reserved too but cannot be matched here: the
-  # guard sees a command and cannot tell an author from an independent
-  # reviewer, so that rule lives in safety-boundary.md and is enforced by
-  # instruction rather than by this guard.
-  "(^|[[:space:];|&\\/])gh[[:space:]]+pr[[:space:]]+merge([[:space:];|&]|\$)"
-  "(^|[[:space:];|&\\/])gh[[:space:]]+pr[[:space:]]+(close|reopen)([[:space:];|&]|\$)"
-  "(^|[[:space:];|&\\/])gh[[:space:]]+(pr|repo)[[:space:]][^;|&]*--auto([[:space:];|&=]|\$)"
   # Bypassing the commit-time hooks. Those hooks are where the secret scan and
   # the message checks actually run, so skipping them turns the whole contract
   # back into advice. `-n` is spelled out per subcommand on purpose: for commit
@@ -181,6 +188,30 @@ blocked_patterns=(
   "git[[:space:]][^;|&]*commit[^;|&]*[[:space:]]-[A-Za-z]*n[A-Za-z]*([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*push[^;|&]*--no-verify([[:space:];|&]|\$)"
 )
+
+# Each of these needs a literal `gh`, and each costs a pass over the whole
+# command, so a command without one skips them.
+gh_patterns=(
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+repo${gh_flags}[[:space:]]+delete([[:space:];|&]|\$)"
+  # Deleting a release, or one of its files, destroys what was published.
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+release${gh_flags}[[:space:]]+delete(-asset)?([[:space:];|&]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+api[^;|&]*(-X(=|[[:space:]]*)DELETE|--method(=|[[:space:]]+)DELETE)([[:space:];|&]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+(-X(=|[[:space:]]*)DELETE|--method(=|[[:space:]]+)DELETE)${gh_flags}[[:space:]]+api([[:space:];|&]|\$)"
+  # Human-review checkpoints. Not irreversible; reserved because integrating a
+  # change, delegating that decision to CI, or altering a shared review
+  # artifact is a person's call however many automated checks passed.
+  # Approving a pull request is reserved too but cannot be matched here: the
+  # guard sees a command and cannot tell an author from an independent
+  # reviewer, so that rule lives in safety-boundary.md and is enforced by
+  # instruction rather than by this guard.
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+pr${gh_flags}[[:space:]]+merge([[:space:];|&]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+pr${gh_flags}[[:space:]]+(close|reopen)([[:space:];|&]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+(pr|repo)[[:space:]][^;|&]*--auto([[:space:];|&=]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+--auto(=[^[:space:];|&]*)?${gh_flags}[[:space:]]+(pr|repo)([[:space:];|&]|\$)"
+)
+if [[ $scan_command =~ gh ]]; then
+  blocked_patterns+=("${gh_patterns[@]}")
+fi
 
 rm_command_pattern="(^|[[:space:];|&'\"])([^[:space:];|&'\"]*/)?rm[[:space:]]+([^;|&]*)"
 

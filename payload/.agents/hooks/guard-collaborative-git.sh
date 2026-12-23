@@ -84,7 +84,8 @@ esac
 # mistaken for the operation it names, and the flags remain visible wherever
 # they sit. A contrived `git "clean"` is not matched, which is accepted.
 scan_command=$(printf '%s' "$command" \
-  | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g')
+  | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g') \
+  || block "cannot read the command; refusing it."
 
 # Auto-merge. Arming it is the agent's call only in one plain form, taken as
 # the whole command, and only when check-auto-merge passes for that pull
@@ -264,23 +265,28 @@ done
 # continued lines joined, an escaped character made plain, and each expansion or
 # substitution turned into the flag `-x`. It can only add a refusal; everything
 # above has already matched the command as written. Each round replaces the
-# innermost level and is checked before the next one removes what surrounds it.
+# innermost level, and the copy is checked after each. A quoted word without a
+# space that holds an expansion, such as "-R$repo", becomes the flag too.
 normalise() {
-  LC_ALL=C awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' \
-    | LC_ALL=C sed -E \
+  awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' \
+    | sed -E \
       -e 's/\\([A-Za-z0-9])/\1/g' -e 's/\\./x/g' \
       -e 's/\$\{[^{}]*\}/-x/g' -e 's/\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!$-])/-x/g' \
-      -e 's/`[^`]*`/-x/g' -e 's/\$\([^()`]*\)/-x/g' -e 's/"-x"/-x/g'
+      -e 's/`[^`]*`/-x/g' -e 's/\$\([^()`]*\)/-x/g' -e 's/"[^"[:space:]]*-x[^"[:space:]]*"/-x/g'
 }
 rewritable='[\\$`]'
 if [[ $command =~ gh && $command =~ $rewritable ]]; then
+  # An escape may cut a multi-byte character. In a UTF-8 locale sed then stops,
+  # and grep and bash find no match, so all that follows reads bytes.
+  export LC_ALL=C
   copy=$command
   for _ in 1 2 3; do
     next=$(printf '%s\n' "$copy" | normalise) || block "cannot read the command; refusing it."
     [ "$next" != "$copy" ] || break
     copy=$next
     check_gh_raw "$copy"
-    copy_scan=$(printf '%s' "$copy" | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g')
+    copy_scan=$(printf '%s' "$copy" | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g') \
+      || block "cannot read the command; refusing it."
     for pattern in "${gh_patterns[@]}"; do
       if grep -Eq "$pattern" < <(printf '%s\n' "$copy_scan"); then
         block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."

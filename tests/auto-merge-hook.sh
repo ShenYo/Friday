@@ -198,6 +198,11 @@ for bad in \
   'gh $FLAGS pr merge 12' \
   'gh ${REPO:+-R $REPO} pr merge 12' \
   'gh "${args[@]}" pr merge 12' \
+  'gh "$A$B" pr merge 12' \
+  'gh "-R$R" pr merge 12' \
+  'gh "--repo=$R" pr merge 12' \
+  'gh $1 pr merge 12' \
+  'gh p\r merge 12' \
   $'gh -R o/r \\\npr merge 12' \
   $'gh pr \\\nmerge 12' \
   "gh --field 'query=mutation{mergePullRequest(input:{})}' api graphql" \
@@ -223,6 +228,54 @@ for allowed in \
   'gh release view deleted-notes' \
   'gh -X DELETE apis'; do
   expect "allowed with an expansion or a near word: $allowed" 0 "" "$allowed"
+done
+
+# An escape before a multi-byte character cuts it in the copy. In a UTF-8 locale
+# that must neither end the hook with an error nor hide what comes after it.
+utf8=$(locale -a | awk 'tolower($0) ~ /^(en_us|c)\.utf-?8$/ && !n++')
+[ -n "$utf8" ] || { echo "FAIL: no UTF-8 locale to test with"; failures=$((failures + 1)); }
+export LC_ALL=$utf8
+for bad in \
+  'gh -R $(cat repo) pr merge 12 --subject "\中"' \
+  'gh pr comment 1 -b "\中"; gh $F repo delete o/r' \
+  'gh -R $(cat repo) -t \中 pr merge 12' \
+  'gh -t \中 pr merge 12' \
+  '"gh" -t \中 pr merge 12' \
+  'gh -t \中 api -X PUT repos/o/r/pulls/12/merge'; do
+  expect "blocked in a UTF-8 locale: $bad" 2 "BLOCKED" "$bad"
+done
+for allowed in \
+  'gh pr view 12 -q \中' \
+  'gh pr comment 1 -b "路徑 C:\文件"' \
+  'git commit -m "gh \中"'; do
+  expect "allowed in a UTF-8 locale: $allowed" 0 "" "$allowed"
+done
+unset LC_ALL
+
+# A tool that fails or is missing refuses the call; any other error status would
+# let the command run.
+hook=$work/.agents/hooks/guard-collaborative-git.sh
+broken=$work/.agents/hooks/broken.sh
+break_hook() { # <sed expression>
+  sed "$1" "$hook" > "$broken"
+  chmod +x "$broken"
+  if cmp -s "$hook" "$broken"; then echo "FAIL: '$1' changes nothing"; failures=$((failures + 1)); fi
+}
+break_hook "s/^  awk /  false /"
+expect "a failing awk blocks" 2 "cannot read the command" 'gh pr view $n' "$broken"
+break_hook "s/^    | sed -E /    | false /"
+expect "a failing sed in the copy blocks" 2 "cannot read the command" 'gh pr view $n' "$broken"
+break_hook "s/^  | sed -e /  | false /"
+expect "a failing sed on the command blocks" 2 "cannot read the command" 'gh pr view 12' "$broken"
+break_hook 's/"$copy" | sed -e /"$copy" | false /'
+expect "a failing sed on the copy's quotes blocks" 2 "cannot read the command" 'gh pr view $n' "$broken"
+for missing in sed awk; do
+  mkdir "$work/no-$missing"
+  for tool in cat jq grep sed awk; do
+    [ "$tool" = "$missing" ] || ln -s "$(command -v "$tool")" "$work/no-$missing/$tool"
+  done
+  break_hook "s|^PATH=.*|PATH=$work/no-$missing|"
+  expect "a missing $missing blocks" 2 "executable unavailable: $missing" 'git status' "$broken"
 done
 
 rm -f "$stub"

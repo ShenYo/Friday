@@ -17,7 +17,7 @@ block() {
 PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"
 export PATH
 
-for required in cat jq grep; do
+for required in cat jq grep sed awk; do
   command -v "$required" >/dev/null 2>&1 \
     || block "required executable unavailable: $required"
 done
@@ -84,7 +84,8 @@ esac
 # mistaken for the operation it names, and the flags remain visible wherever
 # they sit. A contrived `git "clean"` is not matched, which is accepted.
 scan_command=$(printf '%s' "$command" \
-  | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g')
+  | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g') \
+  || block "cannot read the command; refusing it."
 
 # Auto-merge. Arming it is the agent's call only in one plain form, taken as
 # the whole command, and only when check-auto-merge passes for that pull
@@ -98,6 +99,12 @@ disable_auto_form='^gh pr merge [0-9]+ --disable-auto( -R [A-Za-z0-9_-][A-Za-z0-
 if [[ $command =~ $disable_auto_form ]]; then
   exit 0
 fi
+# Reading the hooks path changes nothing, and the pattern on the config key
+# below cannot tell a read from a write. Only these two whole commands pass.
+read_hooks_path_form='^git config (--get )?core\.hooksPath$'
+if [[ $command =~ $read_hooks_path_form ]]; then
+  exit 0
+fi
 if [[ $command =~ $auto_merge_form ]]; then
   merge_number=${BASH_REMATCH[1]}
   merge_repo=${BASH_REMATCH[2]}
@@ -109,14 +116,27 @@ if [[ $command =~ $auto_merge_form ]]; then
       *) guard_path=$(dirname "$guard_path")/$guard_link ;;
     esac
   done
-  auto_merge_check=$(CDPATH= cd "$(dirname "$guard_path")/../bin" 2>/dev/null && pwd)/check-auto-merge
-  [ -x "$auto_merge_check" ] \
-    || block "'$command' is refused: .agents/bin/check-auto-merge is missing, so auto-merge cannot be checked. Leave the merge to a person."
+  # Without the `|| block`, a missing .agents/bin ends the hook with status 1
+  # under errexit, which lets the command run.
+  no_check="'$command' is refused: .agents/bin/check-auto-merge is missing, so auto-merge cannot be checked. Leave the merge to a person."
+  auto_merge_check=$(CDPATH= cd "$(dirname "$guard_path")/../bin" 2>/dev/null && pwd)/check-auto-merge \
+    || block "$no_check"
+  [ -x "$auto_merge_check" ] || block "$no_check"
   if auto_merge_reason=$("$auto_merge_check" "$merge_number" -R "$merge_repo" 2>&1 </dev/null); then
     exit 0
   fi
   block "'$command' is refused: ${auto_merge_reason:-check-auto-merge failed}. Leave the merge to a person and say in the pull request which condition failed."
 fi
+
+# `gh` takes flags before its subcommand and between its words, as in
+# `gh -R o/r pr merge 12` and `gh pr --repo=o/r merge 12`, so every gh rule
+# below allows for them there. A flag may take the next word as its value. These
+# match nothing as well, so a rule still matches what it matched without them.
+# The first is for scan_command, the second for the raw command, where a value
+# may still be quoted.
+gh_flags='([[:space:]]+-[^[:space:];|&]*([[:space:]]+[^-[:space:];|&][^[:space:];|&]*)?)*'
+raw_word='([^[:space:];|&"'"'"']|"[^"]*"|'"'"'[^'"'"']*'"'"')'
+gh_flags_raw="([[:space:]]+-${raw_word}*([[:space:]]+([^-[:space:];|&\"']|\"[^\"]*\"|'[^']*')${raw_word}*)?)*"
 
 # `gh` can be spelled so that the patterns below, which look for a bare `gh`
 # word, miss it: a quoted `"gh"` (the quote removal above turns it into a
@@ -124,11 +144,6 @@ fi
 # below also match the last two. The quoted spellings are matched here, on the
 # raw command, and refused for every merge or arming form.
 quoted_gh='(^|[[:space:];|&])["'"'"']([^"'"'"'[:space:]]*/)?gh["'"'"']'
-if [[ $command =~ ${quoted_gh}[[:space:]]+pr[[:space:]]+merge ||
-  $command =~ ${quoted_gh}[[:space:]]+(pr|repo)[[:space:]].*--auto ]]; then
-  block "'$command' is refused: write gh unquoted and without a path, so that the guard can read it. Arm auto-merge only as 'gh pr merge <n> --auto --squash -R owner/repo'."
-fi
-
 # Merging or arming through the API skips every check above, so a gh api call
 # that names the GraphQL mutations or the REST merge path is refused whatever
 # its method, and so is anything that merely contains one of those names.
@@ -136,10 +151,21 @@ fi
 # and the name), so a read of another endpoint followed by a grep for the name
 # is not refused. `pulls/<anything>/merge` catches `$n` and `${n}` too.
 nl=$'\n'
-api_merge='(^|[^[:alnum:]_])gh["'"'"']?[[:space:]]+api[[:space:]][^;|&'"$nl"']*(enablePullRequestAutoMerge|mergePullRequest|pulls/[^/[:space:]]+/merge([^[:alnum:]_-]|$))'
-if [[ $command =~ $api_merge ]]; then
-  block "'$command' is refused: merging and arming auto-merge through gh api is never allowed. Merge or arm only through the plain 'gh pr merge <n> --auto --squash -R owner/repo' form, which checks the repository first."
-fi
+api_name='(enablePullRequestAutoMerge|mergePullRequest)'
+api_merge='(^|[^[:alnum:]_])gh["'"'"']?'"$gh_flags_raw"'[[:space:]]+api[[:space:]][^;|&'"$nl"']*('"$api_name"'|pulls/[^/[:space:]]+/merge([^[:alnum:]_-]|$))'
+# A field may also come before `api`, so a mutation named there counts too.
+api_field='(^|[^[:alnum:]_])gh["'"'"']?'"$gh_flags_raw"'[[:space:]]+(-f|-F|--field|--raw-field)[=[:space:]]*[^[:space:];|&"'"'"']*("[^"]*|'"'"'[^'"'"']*)?'"$api_name"'.*[[:space:]]api([[:space:]]|$)'
+# The two checks that read the raw command, given as $1.
+check_gh_raw() {
+  if [[ $1 =~ ${quoted_gh}${gh_flags_raw}[[:space:]]+pr${gh_flags_raw}[[:space:]]+merge ||
+    $1 =~ ${quoted_gh}${gh_flags_raw}[[:space:]]+(pr|repo)[[:space:]].*--auto ]]; then
+    block "'$command' is refused: write gh unquoted and without a path, so that the guard can read it. Arm auto-merge only as 'gh pr merge <n> --auto --squash -R owner/repo'."
+  fi
+  if [[ $1 =~ $api_merge || $1 =~ $api_field ]]; then
+    block "'$command' is refused: merging and arming auto-merge through gh api is never allowed. Merge or arm only through the plain 'gh pr merge <n> --auto --squash -R owner/repo' form, which checks the repository first."
+  fi
+}
+check_gh_raw "$command"
 
 blocked_patterns=(
   # Matched against scan_command, in which every quoted argument has already
@@ -157,18 +183,6 @@ blocked_patterns=(
   "git[[:space:]][^;|&]*worktree[[:space:]]+remove([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*remote[[:space:]]+(remove|set-url)([[:space:];|&]|\$)"
   "(^|[[:space:];|&])find[[:space:]][^;|&]*-delete([[:space:];|&]|\$)"
-  "(^|[[:space:];|&\\/])gh[[:space:]]+repo[[:space:]]+delete([[:space:];|&]|\$)"
-  "(^|[[:space:];|&\\/])gh[[:space:]]+api[^;|&]*(-X(=|[[:space:]]*)DELETE|--method(=|[[:space:]]+)DELETE)([[:space:];|&]|\$)"
-  # Human-review checkpoints. Not irreversible; reserved because integrating a
-  # change, delegating that decision to CI, or altering a shared review
-  # artifact is a person's call however many automated checks passed.
-  # Approving a pull request is reserved too but cannot be matched here: the
-  # guard sees a command and cannot tell an author from an independent
-  # reviewer, so that rule lives in safety-boundary.md and is enforced by
-  # instruction rather than by this guard.
-  "(^|[[:space:];|&\\/])gh[[:space:]]+pr[[:space:]]+merge([[:space:];|&]|\$)"
-  "(^|[[:space:];|&\\/])gh[[:space:]]+pr[[:space:]]+(close|reopen)([[:space:];|&]|\$)"
-  "(^|[[:space:];|&\\/])gh[[:space:]]+(pr|repo)[[:space:]][^;|&]*--auto([[:space:];|&=]|\$)"
   # Bypassing the commit-time hooks. Those hooks are where the secret scan and
   # the message checks actually run, so skipping them turns the whole contract
   # back into advice. `-n` is spelled out per subcommand on purpose: for commit
@@ -181,6 +195,30 @@ blocked_patterns=(
   "git[[:space:]][^;|&]*commit[^;|&]*[[:space:]]-[A-Za-z]*n[A-Za-z]*([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*push[^;|&]*--no-verify([[:space:];|&]|\$)"
 )
+
+# Each of these needs a literal `gh`, and each costs a pass over the whole
+# command, so a command without one skips them.
+gh_patterns=(
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+repo${gh_flags}[[:space:]]+delete([[:space:];|&]|\$)"
+  # Deleting a release, or one of its files, destroys what was published.
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+release${gh_flags}[[:space:]]+delete(-asset)?([[:space:];|&]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+api[^;|&]*(-X(=|[[:space:]]*)DELETE|--method(=|[[:space:]]+)DELETE)([[:space:];|&]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+(-X(=|[[:space:]]*)DELETE|--method(=|[[:space:]]+)DELETE)${gh_flags}[[:space:]]+api([[:space:];|&]|\$)"
+  # Human-review checkpoints. Not irreversible; reserved because integrating a
+  # change, delegating that decision to CI, or altering a shared review
+  # artifact is a person's call however many automated checks passed.
+  # Approving a pull request is reserved too but cannot be matched here: the
+  # guard sees a command and cannot tell an author from an independent
+  # reviewer, so that rule lives in safety-boundary.md and is enforced by
+  # instruction rather than by this guard.
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+pr${gh_flags}[[:space:]]+merge([[:space:];|&]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+pr${gh_flags}[[:space:]]+(close|reopen)([[:space:];|&]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+(pr|repo)[[:space:]][^;|&]*--auto([[:space:];|&=]|\$)"
+  "(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+--auto(=[^[:space:];|&]*)?${gh_flags}[[:space:]]+(pr|repo)([[:space:];|&]|\$)"
+)
+if [[ $scan_command =~ gh ]]; then
+  blocked_patterns+=("${gh_patterns[@]}")
+fi
 
 rm_command_pattern="(^|[[:space:];|&'\"])([^[:space:];|&'\"]*/)?rm[[:space:]]+([^;|&]*)"
 
@@ -220,3 +258,43 @@ for pattern in "${blocked_patterns[@]}"; do
     block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
   fi
 done
+
+# A flag's value can be one word to the shell and several to the patterns, as in
+# `gh -R $(cat repo) pr merge 12` or `gh -t my\ title pr merge 12`, and a
+# variable can hold flags. So the gh rules also read a copy of the command:
+# continued lines joined, an escaped character made plain, and each expansion or
+# substitution turned into the flag `-x`. It can only add a refusal; everything
+# above has already matched the command as written. Each round replaces the
+# innermost level, and the copy is checked after each, twice: as it is, and with
+# each quoted word that starts with a dash and has no space, such as "-R$repo" or
+# "$a$b", read as a flag. Other quoted words stay: they may name what is refused.
+normalise() {
+  awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' \
+    | sed -E \
+      -e 's/\\([A-Za-z0-9])/\1/g' -e 's/\\./x/g' \
+      -e 's/\$\{[^{}]*\}/-x/g' -e 's/\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!$-])/-x/g' \
+      -e 's/`[^`]*`/-x/g' -e 's/\$\([^()`]*\)/-x/g' -e 's/"-x"/-x/g'
+}
+rewritable='[\\$`]'
+if [[ $command =~ gh && $command =~ $rewritable ]]; then
+  # An escape may cut a multi-byte character. In a UTF-8 locale sed then stops,
+  # and grep and bash find no match, so all that follows reads bytes.
+  export LC_ALL=C
+  copy=$command
+  for _ in 1 2 3; do
+    next=$(printf '%s\n' "$copy" | normalise) || block "cannot read the command; refusing it."
+    [ "$next" != "$copy" ] || break
+    copy=$next
+    check_gh_raw "$copy"
+    flags_copy=$(printf '%s' "$copy" | sed -e 's/"-[^"[:space:]]*"/-x/g') \
+      || block "cannot read the command; refusing it."
+    check_gh_raw "$flags_copy"
+    copy_scan=$(printf '%s' "$flags_copy" | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g') \
+      || block "cannot read the command; refusing it."
+    for pattern in "${gh_patterns[@]}"; do
+      if grep -Eq "$pattern" < <(printf '%s\n' "$copy_scan"); then
+        block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
+      fi
+    done
+  done
+fi

@@ -12,7 +12,10 @@ runs before every Bash tool call and refuses:
 - `git push --force` / `--force-with-lease`, `reset --hard`, `clean`,
   `branch -D`, `stash clear|drop`, `worktree remove`,
   `remote remove|set-url`
-- `find … -delete`, `gh repo delete`, `gh api -X DELETE`
+- `find … -delete`, `gh repo delete`, `gh release delete|delete-asset`,
+  `gh api -X DELETE`, with or without `gh` flags such as `-R` before or between
+  the subcommand words (spellings that still pass are listed under
+  [what neither layer enforces](../payload/.agents/docs/git-guideline/safety-boundary.md#what-neither-layer-enforces))
 - any recursive `rm` (`-r`, `-R`, `--recursive`), parsed so that a path after
   `--` cannot smuggle one past
 

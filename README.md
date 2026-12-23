@@ -99,7 +99,7 @@ In place:
 
 Known limits and open work:
 
-- One maintainer, no named backup (see [Lifecycle governance](./docs/releases.md#lifecycle-governance-b06)).
+- One maintainer; the backup, a GitHub successor, is chosen but not yet named (see [Lifecycle governance](./docs/releases.md#lifecycle-governance-b06)).
 - Adopted so far by two private repositories of the maintainer, `pet_care` and
   Finance; no third consumer yet.
 - The new-machine install has not been replayed by an independent adopter.

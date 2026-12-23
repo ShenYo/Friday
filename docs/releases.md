@@ -112,14 +112,18 @@ way the other checks decide the status.
 ## Lifecycle governance (B06)
 
 > **中文摘要**：Friday 的 MVP 採「可審查 release（tag + commit）+ consumer 手動採用」模式：
-> repository owner 負責維護，backup maintainer 尚待指定；不自動同步、不強制
-> 更新，也不自動 rollback。
+> repository owner 負責維護；備援採 GitHub successor（人選尚未設定），並以 fork 為備案；
+> 不自動同步、不強制更新，也不自動 rollback。
 
 This section is normative for Friday's MVP lifecycle.
 
-- The repository owner is the primary Friday maintainer. A backup maintainer
-  is **PENDING**; until one is named, the primary maintainer remains accountable
-  for release review, recovery proposals, and recording the decision.
+- The repository owner is the primary Friday maintainer, accountable for release
+  review, recovery proposals, and recording the decision. The owner chose a
+  [GitHub successor](https://docs.github.com/en/repositories/creating-and-managing-repositories/access-to-repositories#about-successors)
+  as the backup (2026-12-23): after the owner's death that person can transfer or
+  archive the repository. Naming one in the account settings is **PENDING**.
+  Until then, and for anyone else, the fallback is a fork, which cuts its own
+  releases. Neither covers a temporary absence: releases and merges wait.
 - A release is an annotated tag `vMAJOR.MINOR.PATCH` on a reviewed commit on
   `main`. A consumer's `.friday-lock.json` records the tag and, as the record it
   trusts, the commit that last changed the payload at that release, whose

@@ -252,7 +252,8 @@ for bad in \
   'gh -t \中 pr merge 12' \
   '"gh" -t \中 pr merge 12' \
   'gh -t \中 api -X PUT repos/o/r/pulls/12/merge' \
-  'echo \中; git "reset" --hard'; do
+  'echo \中; git "reset" --hard' \
+  'git "reset" --hard $'\''\中'\'; do
   expect "blocked in a UTF-8 locale: $bad" 2 "BLOCKED" "$bad"
 done
 for allowed in \
@@ -361,13 +362,15 @@ for bad in \
 done
 for bad in \
   'git $"reset" --hard' 'x=`echo \`git reset --hard\``' $'gi\\\nt reset --hard' 'x=$(git "reset" --hard' \
+  'git "reset" --hard $(x' 'echo "${x:-it'\''s}"; (git reset --hard)' $'cat <<-\'\'\nit\'s\n\t\n(git reset --hard)' \
   'export GIT_CONFIG_KEY_0=core."hooks"Path' '(gh -iXDELETE api r)' 'rm a; rm -r b' \
   'rm -f a && git rm -r --cached b' 'git commit -m "$(date)" -n'; do
   expect "blocked in the copy: $bad" 2 "BLOCKED" "$bad"
 done
 for allowed in \
   "(ls)#$reset" $'cat <<E\nE)\n(git reset --hard)\nE' 'rm -- -r' 'git commit -m "$(date)n"' \
-  'rm -f "$(basename x)rc"' 'echo "${x:-it'\''s}"; git status' 'echo ${#x} # (git reset --hard)'; do
+  'rm -f "$(basename x)rc"' 'echo "${x:-"(git reset --hard)"}"' 'echo "${x:-it'\''s}"; git status' 'echo ${#x} # (git reset --hard)' \
+  'grep "\rm" -r .' '"\git" commit -n'; do
   expect "allowed: $allowed" 0 "" "$allowed"
 done
 
@@ -375,6 +378,31 @@ done
 printf -v long '%01000d' 0
 expect "a delimiter of 1000 bytes is read" 0 "" $'echo git <<"'"$long"$'"\nx\n'"$long"
 expect "a delimiter over 1000 bytes is refused" 2 "cannot split the command" $'echo git <<"'"${long}0"$'"\nx'
+
+# Stripping a quote inside ${...} keeps the walk's place.
+for strip in 'v="${v//\'\''/}"' 'v="${v//[\'\''\"]/}"' 'v="${v%\'\''}"' '"${v//$'\''\'\'''\''/ }"' \
+  '"${a[0]#'\''"'\''}"' '"${a[$i]#'\''"'\''}"'; do
+  for bad in "$reset" 'git "reset" --hard'; do
+    expect "blocked after: $strip then $bad" 2 "BLOCKED" "$strip"$'\n'"$bad"
+  done
+done
+
+# A global option that holds a blank does not hide the subcommand.
+for option in '-C /a\ b' '"--git-dir=/a b/.git"' '"$A $B"'; do
+  for bad in "(git $option reset --hard)" "git $option \"reset\" --hard"; do
+    expect "blocked past a global option: $bad" 2 "BLOCKED" "$bad"
+  done
+  for allowed in "git $option status" "(git $option log -n 1)" "git $option show \"\$commit\" -n 1"; do
+    expect "allowed past a global option: $allowed" 0 "" "$allowed"
+  done
+done
+expect "a -c after clone is read" 2 "BLOCKED" 'git clone "-c" core.hooksPath=/x u'
+
+# Nested "${x%" takes quadratic time, so the depth has a limit.
+deep='' n=0
+while [ "$n" -lt 50 ]; do deep+='${x%"'; n=$((n + 1)); done
+expect "50 nested quotes are read" 0 "" "git x \"$deep"
+expect "200 nested quotes are refused" 2 "cannot split the command" "git x \"$deep$deep$deep$deep"
 
 # A tool that fails or is missing refuses the call; any other error status would
 # let the command run.

@@ -319,10 +319,10 @@ split_program='
 function push(t, cl) { d++; type[d] = t; close_[d] = cl; n[d] = 0; tail[d] = ""; blank[d] = 0; par[d] = 0; brace[d] = 0; keep[d] = "" }
 # A frame keeps its text in chunks: one string that grows would be quadratic.
 function add(x) { tail[d] = tail[d] x; if (length(tail[d]) > 200) { piece[d, ++n[d]] = tail[d]; tail[d] = "" } }
-function lit(x,   k) {  # text taken literally: it can end no word and no command
+function lit(x) {  # text taken literally: it can end no word and no command
   # A name the gh api rules refuse is kept beside the QUOTED that hides it.
   if (match(x, /enablePullRequestAutoMerge|mergePullRequest|pulls\/[^\/ \t]+\/merge($|[^A-Za-z0-9_-])/)) {
-    k = substr(x, RSTART, RLENGTH); sub(/[^et]$/, "", k); keep[d] = "/" k
+    keep[d] = "/" substr(x, RSTART, RLENGTH)
   }
   if (x ~ /[ \t]/) blank[d] = 1
   else if (index(";|&<>()\047\"`#\\", x)) x = "_"
@@ -384,7 +384,7 @@ $0 != "\001\001" { ch[++len] = $0; next }
       else if (t == "h") take()
       else if (close_[d] == "`" && y == "`") { i++; open("c", "\\`", 1) }
       else if (close_[d] == "\\`" && y == "`") { i++; pop() }
-      else if (t != "q" || index("\"\\$`", substr(y, 1, 1))) lit(take())
+      else if (t != "q" || brace[d] || index("\"\\$`", substr(y, 1, 1))) { z = take(); if (t != "q" && z ~ /[ \t]/) z = "_"; lit(z) }
       else add("_")
     } else if (x == "$" && y == "$") {
       i++; add("$$"); prev = "x"; continue
@@ -401,13 +401,19 @@ $0 != "\001\001" { ch[++len] = $0; next }
       # Inside ${...} a quote, # or parenthesis is not what it is outside. A
       # single quote counts within double quotes only after %, # or /.
       brace[d]++
-      pat[d] = y ~ /^\{[A-Za-z0-9_]+(\[[^]]*\])?[%\/]/ || (y ~ /^\{[A-Za-z0-9_]+$/ && ch[i + 2] == "#")
+      z = y
+      for (j = i + 2; j <= len && j < i + 8; j++) z = z ch[j]
+      pat[d] = z ~ /^\{!?[A-Za-z0-9_@*]+(\[[^]]*\])?[#%\/]/
       add(x)
     } else if (x == "}" && brace[d] > 0) {
       brace[d]--; add(x)
     } else if (t == "q") {
-      if (x == "\"") { if (brace[d]) push("q", ""); else pop() }
-      else if (x == "\047" && brace[d] && pat[d]) push("s", "")
+      if (x == "\"") {
+        if (!brace[d]) pop()
+        else if (d > 100) exit 3
+        else push("q", "")
+      } else if (x == "\047" && brace[d] && pat[d]) push("s", "")
+      else if (x == "$" && y == "\047" && brace[d] && pat[d]) { i++; push("e", "") }
       else lit(x)
     } else if (x == "\047") {
       push("s", "")
@@ -419,7 +425,7 @@ $0 != "\001\001" { ch[++len] = $0; next }
       continue
     } else if (brace[d] > 0 && index("#()<>", x)) {
       add(x)
-    } else if (x == "#" && t != "a" && index(" \t\n;|&()`", prev)) {
+    } else if (x == "#" && index(" \t\n;|&()`", prev)) {
       break
     } else if (x == "(") {
       if (t == "a") { par[d]++; add(";") }
@@ -435,7 +441,6 @@ $0 != "\001\001" { ch[++len] = $0; next }
         isq = sub_[d]; pop(); if (isq) { prev = "x"; continue }
       } else add(";")
     } else if (x == "<" && y == "<" && t != "a") {
-      if (i + 1 < len && ch[i + 2] == "<") { add(" <<< "); i += 2; prev = " "; continue }
       i += 2
       dash = 0; isq = 0; w = ""; q = ""
       if (i <= len && substr(ch[i], 1, 1) == "-") { dash = 1; if (length(ch[i]) == 1) i++; else ch[i] = substr(ch[i], 2) }
@@ -467,7 +472,7 @@ $0 != "\001\001" { ch[++len] = $0; next }
   len = 0
   if (joined) next
   t = type[d]
-  if (t == "q" || t == "s" || t == "e") { blank[d] = 1; add("_") }
+  if (t == "q" || t == "s" || t == "e") add("_")
   else if (t == "c" || t == "a" || t == "l") {
     add("\n")
     if (t == "c" && hn > 0 && hi == 0) { hi = 1; if (quoted[1]) skipping = 1; else push("h", "") }
@@ -502,13 +507,14 @@ rm_word='([^-[:space:];|&][^[:space:];|&]*|-[^-[:space:];|&][^[:space:];|&]*|--[
 word='[^[:space:];|&]'
 git_value_flag='(-[cC]|--git-dir|--work-tree|--namespace|--config-env|--attr-source)'
 git_redirect='[0-9&]*[<>]+&?[[:space:]]*[^[:space:];|&<>]+'
-git_global="(^|[^[:alnum:]_-])git([[:space:]]+(${git_value_flag}[[:space:]]+${word}+|[-\$]${word}*|${git_redirect}))*[[:space:]]+"
+git_global="(^|[^[:alnum:]_-])git([[:space:]]+(${git_value_flag}[[:space:]]+${word}+|[-\$]${word}*|QUOTED${word}*|${git_redirect}))*[[:space:]]+"
 rest='([[:space:]][^;|&]*)?[[:space:]]'
 end='([[:space:];|&]|$)'
 hooks_path='[cC][oO][rR][eE]\.[hH][oO][oO][kK][sS][pP][aA][tT][hH]'
 split_patterns=(
   "${git_global%'[[:space:]]+'}[[:space:]]+-c[[:space:]]*${hooks_path}"
   "${git_global}config([[:space:]][^;|&]*)?${hooks_path}"
+  "${git_global}clone${rest}-c[[:space:]]*${hooks_path}"
   "${raw_patterns[2]}"
   "${git_global}push${rest}(--force-with-lease|--force|-f)(=|[[:space:];|&]|\$)"
   "${git_global}push${rest}(--delete|-d)(=|[[:space:];|&]|\$)"

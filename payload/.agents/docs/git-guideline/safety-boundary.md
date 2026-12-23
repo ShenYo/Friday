@@ -390,9 +390,10 @@ not assume a rule has machinery behind it because it appears in a table above.
   line is wrapped or quoted again (`(git reset --hard)` in the body).
 - **What follows some constructs may go unread.** A `case` inside a quoted
   `$(…)` (`"$(case a in a) git reset --hard;; esac)"`), a heredoc inside the
-  `$(…)` of another heredoc's body, `$((cat <<'E' … ) | cat)` and `$[1<<2]`
-  can lose the guard its place, so that a wrapped or quoted command inside or
-  after them passes.
+  `$(…)` of another heredoc's body, `$((cat <<'E' … ) | cat)`, `$[1<<2]` and a
+  `${…}` inside another before a quote (`"${x:-${y#a}it's}"`) can lose the
+  guard its place, so that a wrapped or quoted command inside or after them
+  passes.
 - **Whether a commit actually covers one task.** A vague summary is refused
   because a lumped commit cannot be given a specific one, but a
   specific-sounding summary on a mixed commit passes.

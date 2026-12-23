@@ -905,12 +905,13 @@ rm -f "$githook_lab/.env"
 # pre-push decides from the refs Git hands it, not from how the command was
 # spelled, so --force, -f, a leading + on the refspec and --mirror are all one
 # test. Feed it the stdin contract directly: <local ref> <local sha> <remote
-# ref> <remote sha>.
+# ref> <remote sha>. AI_AGENT keeps a deletion probe from asking on the terminal
+# of a person who runs this checker.
 run_prepush() {
   local line=$1 expected=$2 expected_msg=$3 output exit_code
   set +e
   output=$(cd "$githook_lab" && printf '%s\n' "$line" \
-    | "$repo_root/.agents/githooks/pre-push" origin ../origin.git 2>&1)
+    | AI_AGENT=checker "$repo_root/.agents/githooks/pre-push" origin ../origin.git 2>&1)
   exit_code=$?
   set -e
   [ "$exit_code" -eq "$expected" ] \

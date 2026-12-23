@@ -331,10 +331,19 @@ configured launchers against allow and block payloads.
 object ids Git is about to send, so it decides from what a push *does* rather
 than how it was written. Deleting a ref, rewriting history, and pushing to the
 default branch are refused identically whether they were spelled `--force`,
-`-f`, `+refspec`, `--mirror`, `--delete` or `:ref`. The default branch is
+`-f`, `+refspec`, `--delete` or `:ref`; for `--mirror`, see the gap below. One
+exception is for a person: in their own terminal, the hook asks for the name of the remote branch
+or tag to delete, and deletes it once they type it as shown (`refs/tags/<tag>`
+for a tag). It never asks when an agent
+CLI's variable, such as `CLAUDECODE` or `CODEX_THREAD_ID`, is set (so a command
+typed inside an agent session is refused), when there is no terminal, or for the
+default branch. An agent that hid those variables and faked a terminal, or typed
+into a person's open terminal, would pass, so the prohibition above still
+binds. The default branch is
 resolved from the local remote HEAD; when that reference is missing, malformed,
 or locally dangling, the hook refuses every push until it can resolve the
-checkpoint.
+checkpoint. A stale one, after the remote changed its default, protects the old
+branch.
 
 **The commit-time Git hooks.** `.agents/githooks/pre-commit` and
 `.agents/githooks/commit-msg`, wired through `core.hooksPath` at install, see
@@ -381,6 +390,10 @@ not assume a rule has machinery behind it because it appears in a table above.
   installer runs no commit-time hook at all until someone re-runs it. Plumbing
   (`git commit-tree`), `cherry-pick`, and server-side commits through the API
   bypass them by construction.
+- **Refs that `git push --mirror` deletes.** Git does not tell `pre-push` about
+  them, and the guard has no pattern for the flag, so a mirror push can delete
+  remote refs, the default branch included. A mirror push that rewrites a branch
+  is still refused. The server-side ruleset protects the default branch.
 - **The self-approval rule, as described above.**
 
 The honest summary is that the guard is a best-effort tripwire against the

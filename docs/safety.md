@@ -184,8 +184,10 @@ pushes. A hook changed in the payload takes effect on the next commit here,
 before it ships. `pre-push` decides from the refs Git is about to send, not
 from the command text, so a deletion, a history rewrite, and a push to the
 default branch are refused however the command was spelled: `--force`, `-f`,
-a leading `+` on the refspec, `--mirror`, `--delete` and `:ref` all reduce to
-the same two tests.
+a leading `+` on the refspec, `--delete` and `:ref` all reduce to the same two
+tests. A person can still delete a remote branch or tag by typing its name in
+their own terminal. The refs that `git push --mirror` deletes never reach the
+hook.
 
 Two limits remain. `core.hooksPath` is per-clone configuration that is never
 cloned, so a fresh clone runs no hook until someone sets it (in a consumer,

@@ -354,8 +354,8 @@ done
 reset='(git reset --hard)'
 for bad in \
   $'x=`cat <<\'E\'\nit\'s\nE`; ' 'echo ${line%% #*}; ' 'echo ${x:-(}; ' 'echo "$(echo ${x%(*})"; ' \
-  'echo "${v%%'\''"'\''*}"; ' 'echo "${v#'\''"'\''}"; ' 'echo "${x:-"a b"}"; ' 'echo $${; ' 'echo $(date)#tag; ' \
-  'echo `date`#tag; ' 'echo <(ls)#tag; ' 'echo $((1))#tag; ' $'echo a \\\n# it\'s\n' $'echo $\'a\\\'b\'; ' \
+  'echo "${v%%'\''"'\''*}"; ' 'echo "${v#'\''"'\''}"; ' 'echo "${v//'\''"'\''/}"; ' 'echo "${x:-"a b"}"; ' 'echo $${; ' 'echo $(date)#tag; ' \
+  'echo `date`#tag; ' 'echo <(ls)#tag; ' 'echo $((1))#tag; ' 'echo $(( #x )); ' $'echo a \\\n# it\'s\n' $'echo $\'a\\\'b\'; ' \
   $'echo $(( (1)<<2 ))\n' $'((x<<=2))\n' $'x=$((1<<2))\n' $'cat <<<x\n' $'cat <<\\E\nit\'s\nE\n' \
   $'cat << E\nit\'s\nE\n' $'cat <<A <<B\nit\'s\nA\nit\'s\nB\n'; do
   expect "blocked after: $bad" 2 "BLOCKED" "$bad$reset"

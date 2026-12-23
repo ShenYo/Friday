@@ -425,7 +425,7 @@ $0 != "\001\001" { ch[++len] = $0; next }
       continue
     } else if (brace[d] > 0 && index("#()<>", x)) {
       add(x)
-    } else if (x == "#" && index(" \t\n;|&()`", prev)) {
+    } else if (x == "#" && t != "a" && index(" \t\n;|&()`", prev)) {  # in zsh, $((#x)) is no comment
       break
     } else if (x == "(") {
       if (t == "a") { par[d]++; add(";") }

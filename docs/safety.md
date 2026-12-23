@@ -26,17 +26,15 @@ branch -d|-D`, `git tag -d`, `git worktree remove` without force, `git rm` witho
 and `git remote set-url|remove|rm`. The guard knows Claude Code by the path its
 launcher runs (`.claude/hooks/`) and by the payload, and asks only in the
 `default`, `acceptEdits` and `auto` permission modes; in `plan`, `dontAsk`,
-`bypassPermissions` or an unknown mode it refuses. It also refuses a command it
-cannot read as a plain one (a variable, a substitution, an unquoted glob that
-could become an option, an abbreviated or forced option), and anything refused
-elsewhere on the line. So that the prompt never covers Git work it does not
-name, it also refuses when the line holds a heredoc or a redirection (other than
-one ending a command, to another descriptor or `/dev/null`), runs a command
-named by a variable, runs text in a shell
-(`bash`, `sh -c`, `eval`, `ssh`, `xargs` and the like), or names `git`, `gh`,
-`rm -r` or `find -delete` where no command starts, such as in a message or a
-comment. A quoted word with a blank
-beside a `$` anywhere on the line is refused too (`git rm "my file"; echo $?`).
+`bypassPermissions` or an unknown mode it refuses. It asks only when it can read
+the whole line: every command on it is one of these, written plainly, or one of
+a short list that changes nothing (`cd`, `pwd`, `true`, `echo`, `cat`, `head`,
+`tail`, `wc`, and `git status`, `git log --oneline`, `git worktree list`,
+`git branch` and `git remote` as listings). So the prompt names every change the
+line makes. Anything else beside such a command is refused: another command, a
+variable or substitution, a group, a comment, a heredoc, a redirection to a
+file, a forced, recursive or abbreviated option. The agent then runs that Git
+command on its own line.
 Codex and `agy` refuse all of these.
 Claude Code Bash and Codex Bash/`apply_patch` receive static project wiring to
 the shared guard. Codex runtime behavior was measured on codex-cli 0.166.0 in

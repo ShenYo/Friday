@@ -456,8 +456,8 @@ remove a remote|git remote remove origin
 remove a remote|git remote rm origin
 delete a local branch|git -C /tmp/r branch -d x
 remove tracked files|git -C d rm a
-delete a local branch|(git branch -d x)
-remove tracked files|git "rm" "my file.txt"
+remove tracked files|git rm "my file.txt"
+remove tracked files|git rm 'my file.txt' b
 delete a local branch|git status && git branch -d x
 CASES
 asked 'git branch -d x 2>&1 | tail -1' 'delete a local branch'
@@ -472,8 +472,10 @@ asked 'git remote set-url --push origin u' 'note it first'
 asked 'git branch -d -r -q o/x' 'delete a local branch'
 asked 'git remote remove origin &>/dev/null' 'remove a remote'
 asked 'git branch -D x 2>&-' 'delete a local branch'
-asked 'git add . && git branch -d x' 'delete a local branch'
-asked 'gh pr view 1 && git branch -d x' 'delete a local branch'
+asked 'cd /tmp/r && git worktree list; git worktree remove w && git branch -d x; echo "== done" $?' 'remove a worktree'
+asked 'git rm "my file"; echo $?' 'remove tracked files'
+asked 'git rm a; echo "git rm -f b"' 'remove tracked files'
+asked 'git branch -d x; git log --oneline -3; git branch -a; git remote -v' 'delete a local branch'
 asked 'git rm --dry-run --ignore-unmatch -q -n a' 'remove tracked files'
 asked 'git --no-pager branch -d x' 'delete a local branch'
 asked 'git remote -v rm origin' 'remove a remote'
@@ -501,8 +503,8 @@ else
   failures=$((failures + 1))
 fi
 
-# A redirection with `&` hides nothing, and an ask never covers Git work it does
-# not name: in a heredoc, in text a shell runs, or anywhere else.
+# A redirection with `&` hides nothing, and an ask covers only a line on which
+# every command is one the guard knows.
 for command in \
   'git &>/dev/null worktree remove --force w' 'git &>log branch -D x' 'git &>log tag -d v1' \
   'git >&log branch -D x' 'git &>>log branch -D x' 'git &>/dev/null branch -d x' \
@@ -518,9 +520,22 @@ for command in \
   'git branch -d x; ssh h "git worktree remove --force w"' \
   'git branch -d x; python3 -c "import os; os.system(\"git worktree remove --force w\")"' \
   'git branch -d x; echo cm0= | base64 -d | sh' 'git branch -d x; . ./f' 'git branch -d x; g=git; $g push -f' \
-  'git branch -d x <<< y' 'git branch -d x$y' 'git rm a; echo "git rm -f b"' \
-  'git branch -d x; { . ./f; }' 'git branch -d x; echo "rm -rf y"' 'git branch -d x; echo "find . -delete"' \
-  'git branch -d x; python3 -c "f(\"gh repo delete o/r\")"' 'git branch -d x # gh pr merge 1'; do
+  'git branch -d x <<< y' 'git branch -d x$y' \
+  'git branch -d x; { . ./f; }' \
+  'git branch -d x; python3 -c "f(\"gh repo delete o/r\")"' 'git branch -d x # gh pr merge 1' \
+  $'git branch -d x; printf \'x:\n\t@git worktree remove --force w\n\' | make -f -' \
+  "git branch -d x; git -c alias.z='!git push -f' z" "git branch -d x; git -c alias.z='push --force' z" \
+  "git branch -d x; python3 -c 'import os;os.system(\"\\tgit push -f\")'" \
+  'git branch -d x; git rebase -x"git push -f" main' 'git branch -d x; env $v push -f' \
+  'git branch -d x; time $v push -f' 'git branch -d x; gi${z}t push -f' 'git branch -d x; ./$v push' \
+  'git branch -d x; ./run' 'git branch -d x; make' 'git branch -d x; git z' 'git branch -d x; git restore .' \
+  'git branch -d x; git push --mirror' 'git branch -d x; git branch -df y' 'git branch -d x; git branch -f y z' \
+  'git branch -d x; git log --output=f' 'git branch -d x; git tag -f v1' 'git branch -d x; git fetch o +a:b' \
+  '(git branch -d x)' 'git "rm" a' 'git add . && git branch -d x' 'gh pr view 1 && git branch -d x' \
+  'git branch -d x; echo "$(git push -f)"' 'git branch -d x; echo a >f' 'git branch -d x; cat <f' \
+  $'git branch -d x \\\n-D y' "git branch -d x; echo 'a; git push -f'" 'f() { ./run; }; git branch -d x' \
+  'echo git rm a' 'git branch -d x; git branch -m' \
+  'git branch -d x; A=1 git status' 'git rm "-f" a' 'git rm "!x" a' $'git branch\r-d x'; do
   refused "$command"
   refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
 done

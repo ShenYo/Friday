@@ -69,8 +69,11 @@ Between releases, a consumer that took the `friday-behind` seed (and has
 Issues enabled) is told where it stands without anyone running anything. The
 workflow runs weekly, runs `friday-lock check` against Friday's latest release,
 and opens or updates one issue whenever the result is not `in sync`: behind,
-drifted, tag-moved, retired, ahead or diverged. It changes no file
+drifted, tag-moved, retired, ahead or diverged. That job changes no file
 ([details](./updating-consumers.md#being-told-you-are-behind)). A consumer may
+turn on a second job that runs `friday-propagate` on itself and opens its own
+sync pull request
+([details](./updating-consumers.md#letting-the-consumer-open-its-own-sync-pull-request)). A consumer may
 also add its own CI job that compares the managed core with the sha256s in its
 lock on every pull request; that job is the consumer's overlay, not a Friday
 file.
@@ -79,7 +82,7 @@ file.
 | --- | --- | --- |
 | Change, review, merge | an agent and the owner | Friday |
 | Release: tag and GitHub Release | the owner, or an agent once the owner names tag and commit | Friday |
-| Sync pull request | `friday-propagate`, run by an agent or the owner on the owner's machine | each consumer |
+| Sync pull request | `friday-propagate`, run by an agent or the owner on the owner's machine, or by the consumer's own workflow when turned on | each consumer |
 | Review, merge, seed edits | the consumer's owner | each consumer |
 | Not-in-sync notice, and any drift check the consumer added | the consumer's CI | each consumer |
 

@@ -454,7 +454,10 @@ file, so change the schedule freely. Issues must be enabled in the consumer
 (otherwise the run fails weekly), and the consumer trusts Friday's release tags,
 since the job runs their code in its Actions. A consumer installed before it existed
 takes it by hand: copy the file from the release into the consumer in a reviewed
-commit. A fork changes the `FRIDAY_REPO` line at the top of it. More in
+commit. A fork changes the `FRIDAY_REPO` line at the top of it. With the
+repository variable `FRIDAY_SYNC_PR` set to `on`, a second job, which holds
+`contents: write` and `pull-requests: write`, also opens the sync pull request;
+see [what it needs and cannot do](./docs/updating-consumers.md#letting-the-consumer-open-its-own-sync-pull-request). More in
 [Being told you are behind](./docs/updating-consumers.md#being-told-you-are-behind).
 
 ## After every clone

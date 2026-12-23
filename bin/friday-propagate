@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Carry a managed-core change out to consumers, as pull requests.
 #
-#   bin/friday-propagate [--dry-run] [--tag vX.Y.Z] <consumer-path>...
+#   bin/friday-propagate [--dry-run] [--unattended] [--tag vX.Y.Z] <consumer-path>...
 #   bin/friday-propagate --status [--tag vX.Y.Z] <consumer-path>...
 #
 # What it carries is a release: an annotated `vMAJOR.MINOR.PATCH` tag on a
@@ -43,6 +43,13 @@
 # gets a seeds-only pull request on `chore/friday-seeds-<tag>`. A consumer whose
 # lock predates the field is offered every missing seed once.
 #
+# --unattended is for a consumer's own workflow run, which holds only that
+# run's GITHUB_TOKEN (the sync job of friday-behind.yml). Three things differ:
+# a sync branch with an open pull request is skipped, not refused; a consumer
+# whose sync would write a file under .github/workflows/ is skipped before
+# anything is made, since that token cannot push one; and the pull request and
+# a failed `gh pr create` say what a person has to do on GitHub.
+#
 # What it never does:
 #
 #   merge            the human review checkpoint is the one control in this
@@ -78,7 +85,7 @@
 #       could not be read (missing path, no lock on origin/main, fetch or gh
 #       failed). Wins over 3, because the table is then incomplete.
 #
-# Why this runs here and not in CI: the four repositories span three accounts,
+# Why Friday's own CI does not run this: the four repositories span three accounts,
 # and two of them -- the consumers -- are private, so a CI-hosted bot needs a
 # cross-repository PAT with write access to all of them, sitting in a secret.
 # Write access is the point, not visibility: opening a pull request needs it
@@ -96,6 +103,7 @@ SEEDS_BRANCH_PREFIX=chore/friday-seeds
 CONSUMER_LOCK=.friday-lock.json
 dry_run=false
 status_mode=false
+unattended=false
 tag=
 # Exactly vMAJOR.MINOR.PATCH: a pre-release or a malformed name is no release.
 RELEASE_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
@@ -103,11 +111,12 @@ RELEASE_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
 die() { echo "friday-propagate: $*" >&2; exit 2; }
 note() { printf '  %s\n' "$*"; }
 
-usage="usage: friday-propagate [--dry-run | --status] [--tag vX.Y.Z] <consumer-path>..."
+usage="usage: friday-propagate [--dry-run | --status] [--unattended] [--tag vX.Y.Z] <consumer-path>..."
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry_run=true; shift ;;
     --status) status_mode=true; shift ;;
+    --unattended) unattended=true; shift ;;
     --tag) [ $# -ge 2 ] && [ -n "$2" ] || die "$usage"; tag=$2; shift 2 ;;
     -*) die "$usage" ;;
     *) break ;;
@@ -610,6 +619,20 @@ for target in "$@"; do
     printf '    %s\n' "${offers[@]}"
   fi
 
+  # A workflow's GITHUB_TOKEN may not push a workflow file, so say so now,
+  # before a branch exists. Green: the notice issue is what reports it.
+  if $unattended; then
+    workflows=""
+    for rel in ${moved+"${moved[@]}"} ${offers+"${offers[@]}"}; do
+      case "$rel" in .github/workflows/*) workflows="$workflows $rel" ;; esac
+    done
+    if [ -n "$workflows" ]; then
+      note "SKIPPED — this change writes a workflow file, which GITHUB_TOKEN cannot push:$workflows"
+      note "Nothing was pushed. A person runs friday-propagate on their own machine for this release."
+      skipped=$((skipped + 1)); continue
+    fi
+  fi
+
   blocked=()
   for rel in ${offers+"${offers[@]}"}; do
     why=$(seed_blocker "$target" "$om" "$rel" early)
@@ -631,6 +654,17 @@ for target in "$@"; do
   $seeds_only && branch="$SEEDS_BRANCH_PREFIX-$tag"
   if git -C "$target" rev-parse --verify --quiet "$branch" >/dev/null \
      || git -C "$target" ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+    # A scheduled run meets its own pull request again every week.
+    if $unattended; then
+      if ! url=$(cd "$target" && gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty'); then
+        note "REFUSED — branch '$branch' exists, and gh could not say whether its pull request is open."
+        refused=$((refused + 1)); continue
+      fi
+      if [ -n "$url" ]; then
+        note "already open: $url — nothing to do"
+        skipped=$((skipped + 1)); continue
+      fi
+    fi
     note "REFUSED — branch '$branch' already exists. Finish or delete it first."
     refused=$((refused + 1)); continue
   fi
@@ -999,9 +1033,11 @@ MSG
     refused=$((refused + 1)); continue
   fi
 
+  approve_note=""
+  ! $unattended || approve_note=$'\n\nOpened by this repository\'s own workflow run, so its checks wait until a person with write access selects "Approve workflows to run".'
   if ! url=$(cd "$target" && gh pr create --base main --head "$branch" \
     --title "$subject" \
-    --body "Opened by \`friday-propagate\` from Friday release \`$tag\` (commit \`$tree\`, payload last changed in \`$payload_commit\`).
+    --body "Opened by \`friday-propagate\` from Friday release \`$tag\` (commit \`$tree\`, payload last changed in \`$payload_commit\`).$approve_note
 
 $body_intro
 $carried_note
@@ -1021,7 +1057,14 @@ bash .agents/hooks/check-collaborative-git.sh
 This tool never merges. The human review checkpoint stands." 2>&1 | tail -1); then
     note "the branch is pushed, but opening the pull request failed:"
     note "  $url"
-    note "open it by hand: cd $target && gh pr create --base main --head $branch"
+    if $unattended; then
+      note "If it says GitHub Actions is not permitted to create pull requests, turn on Settings, Actions, General,"
+      note "\"Allow GitHub Actions to create and approve pull requests\"."
+      note "Branch '$branch' is left on origin, and the next run refuses while it is there without a pull request:"
+      note "delete it, or open the pull request from it by hand."
+    else
+      note "open it by hand: cd $target && gh pr create --base main --head $branch"
+    fi
     git -C "$target" checkout -q main
     refused=$((refused + 1))
     continue

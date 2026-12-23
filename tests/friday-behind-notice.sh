@@ -176,14 +176,22 @@ check "tag not in the kit: nonzero"     '[ "$rc" -ne 0 ] && ! writes'
 # 7. The workflow seed: classified consumer-owned, and least privilege.
 wf=.github/workflows/friday-behind.yml
 perms() { awk '/^permissions:/ {p=1; next} p && /^[^ ]/ {p=0} p && NF {gsub(/^ +| +$/,""); print}' "$1"; }
-wf_ok() { # file: permissions exactly contents: read + issues: write, one block, no secrets
+job_perms() { # <file> <job>: the lines of that job's own permissions block
+  awk -v j="  $2:" '$0 == j {p=1; next} p && /^  [^ #]/ {p=0}
+    p && /^    permissions:/ {q=1; next} q && !/^      / {q=0} p && q {gsub(/^ +| +$/,""); print}' "$1"
+}
+# file: the workflow holds contents: read + issues: write, which `behind` uses;
+# only `sync` has a block of its own, contents + pull-requests write; no secrets.
+wf_ok() {
   [ "$(perms "$1")" = "$(printf 'contents: read\nissues: write')" ] \
     && [ "$(grep -c '^permissions:' "$1")" -eq 1 ] \
-    && ! grep -qE '^[[:space:]]+permissions:' "$1" \
+    && [ "$(grep -cE '^[[:space:]]+permissions:' "$1")" -eq 1 ] \
+    && [ -z "$(job_perms "$1" behind)" ] \
+    && [ "$(job_perms "$1" sync)" = "$(printf 'contents: write\npull-requests: write')" ] \
     && ! grep -qE 'secrets[[:space:]]*[.[]' "$1"
 }
 out=""
-check "workflow: permissions are exactly contents: read, issues: write" 'wf_ok "$source_root/payload/$wf"'
+check "workflow: each job holds exactly its own permissions" 'wf_ok "$source_root/payload/$wf"'
 check "workflow: listed as a consumer-owned seed" 'grep -qxF "!$wf" "$source_root/bin/managed-core.txt"'
 triggers() { # the keys directly under the top-level on:, sorted
   awk '/^on:/ {p=1; next} p && /^[^ #]/ {p=0} p && /^  [A-Za-z_]+:/ {sub(/^  /,""); sub(/:.*/,""); print}' "$1" | sort
@@ -193,6 +201,10 @@ check "workflow: triggers schedule and workflow_dispatch under on:" 'trig_ok "$s
 mut="$root/mutant.yml"
 sed 's/issues: write/contents: write/' "$source_root/payload/$wf" > "$mut"
 check "workflow check: rejects a widened permission" '! wf_ok "$mut"'
+awk '{ print } $0 == "  behind:" { print "    permissions:\n      contents: write" }' "$source_root/payload/$wf" > "$mut"
+check "workflow check: rejects permissions on behind" '! wf_ok "$mut"'
+awk '{ print } $0 == "      pull-requests: write" { print "      actions: write" }' "$source_root/payload/$wf" > "$mut"
+check "workflow check: rejects a widened sync job"   '! wf_ok "$mut"'
 { cat "$source_root/payload/$wf"; printf '  x: ${{ secrets.TOKEN }}\n'; } > "$mut"
 check "workflow check: rejects a secret"            '! wf_ok "$mut"'
 { cat "$source_root/payload/$wf"; printf "  x: \${{ secrets['TOKEN'] }}\n"; } > "$mut"

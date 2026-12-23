@@ -193,10 +193,11 @@ Issues must be enabled in the consumer, otherwise `gh issue list` fails and the
 run fails every week. The job runs the code at Friday's highest release tag in
 the consumer's Actions, so the consumer trusts Friday's release tags.
 
-The workflow has `contents: read` and `issues: write` and uses only the job's
+The `behind` job has `contents: read` and `issues: write` and uses only the job's
 `GITHUB_TOKEN`; `tests/friday-behind-notice.sh` checks that statically. It only
-reports: it opens no pull request and changes no file, so carrying the change is
-still `friday-propagate` (above). It is a **seed**, a `!` entry of
+reports: it opens no pull request and changes no file. Carrying the change is
+`friday-propagate` (above), run by a person, or by the consumer's own workflow
+([below](#letting-the-consumer-open-its-own-sync-pull-request)). It is a **seed**, a `!` entry of
 [`bin/managed-core.txt`](../bin/managed-core.txt), so the lock never compares it
 and the consumer may change its schedule. A fork changes the `FRIDAY_REPO` line
 at its top. The workflow itself can only be exercised on GitHub (run it with
@@ -207,6 +208,44 @@ An existing consumer is offered the seed once by `friday-propagate`; if it decli
 changed it, edit by hand: copy `payload/.github/workflows/friday-behind.yml` from the release
 into the consumer in a reviewed commit; the release's `### Seed changes` section says the same.
 
+#### Letting the consumer open its own sync pull request
+
+The same workflow has a second job, `sync`, which is off unless the consumer turns
+it on. No App and no secret: it uses the `GITHUB_TOKEN` of its own run. To turn it
+on, in the consumer repository:
+
+1. Under Settings, Secrets and variables, Actions, Variables, add the repository
+   variable `FRIDAY_SYNC_PR` with the value `on`.
+2. Under Settings, Actions, General, turn on "Allow GitHub Actions to create and
+   approve pull requests". It is off by default.
+
+After `behind` succeeds, `sync` checks out the consumer's `main` and Friday's
+`main` side by side, and runs the `friday-propagate --unattended` of the latest
+release tag on the consumer. It refuses what a person's run refuses (above), and
+the run is then red. In addition:
+
+- While the sync pull request for that release is open, the run does nothing and
+  is green. A later release opens its own pull request; close the older one.
+- The checks of the pull request wait until a person with write access selects
+  "Approve workflows to run". The run never merges and never arms auto-merge.
+
+What it cannot do:
+
+- **Change a workflow file.** `GITHUB_TOKEN` cannot push under
+  `.github/workflows/`, and the managed core holds `secret-scan.yml`. Such a
+  release is skipped before anything is pushed: the run is green, its log names the
+  file, and the notice issue stays the way. A person runs `friday-propagate`.
+- **Work where the default branch is not `main`.** The run fails and says so.
+- **Clean up after itself.** If creating pull requests is not allowed, the run
+  fails, names the setting, and the pushed `chore/sync-managed-core-<tag>` (or
+  `chore/friday-seeds-<tag>`) branch is left on the consumer. Later runs fail
+  while it is there without a pull request, also when you closed that pull request
+  yourself: delete the branch, or open the pull request from it by hand.
+
+Turning it on lets the code of Friday's release tags write to the consumer
+(`contents` and `pull-requests`). A consumer that already has the workflow gets
+the job by copying the file by hand, as described just above.
+
 ### Why this is a local command and not a CI bot
 
 The consumers are private and sit in two other accounts than Friday's, so a
@@ -216,4 +255,6 @@ person rather than to an always-on workflow — and the end result is identical:
 pull requests a human still merges. [Issue #7](https://github.com/ShenYo/Friday/issues/7)
 covers the CI-hosted variant if the consumers ever go public or a token is issued.
 The part that needs no cross-repository token, a consumer learning that it is
-behind, is [Being told you are behind](#being-told-you-are-behind).
+behind, is [Being told you are behind](#being-told-you-are-behind), and a consumer
+opening its own pull request needs none either
+([above](#letting-the-consumer-open-its-own-sync-pull-request)).

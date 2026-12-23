@@ -1,11 +1,16 @@
 name: Friday behind check
 
 # Weekly, tells this repository whether its managed core is behind Friday's
-# latest release, by opening (or updating) one issue. It never opens a pull
-# request and never changes a file. Seed: this repository owns the file, and
-# the schedule below is yours to change. Needs no secret; Friday is public.
-# The job runs the code at Friday's highest release tag in this repository's
-# Actions, so this repository trusts Friday's release tags.
+# latest release, by opening (or updating) one issue. Seed: this repository
+# owns the file, and the schedule below is yours to change. Needs no secret;
+# Friday is public. The jobs run the code at Friday's highest release tag in
+# this repository's Actions, so this repository trusts Friday's release tags.
+#
+# Off unless the repository variable FRIDAY_SYNC_PR is `on`: the `sync` job
+# then also opens the pull request that brings this repository up to that
+# release. That job lets the release tag's code write to this repository
+# (contents and pull requests). It never merges. See
+# docs/updating-consumers.md in Friday for the setting it needs.
 
 on:
   schedule:
@@ -54,3 +59,51 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
         run: bash .friday-kit/bin/friday-behind-notice "$TAG" .
+
+  sync:
+    needs: behind
+    if: vars.FRIDAY_SYNC_PR == 'on'
+    runs-on: macos-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Require main as the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          [ "$branch" = main ] || { echo "::error::FRIDAY_SYNC_PR works only where the default branch is main; here it is '$branch'"; exit 1; }
+      # Two sibling directories, so this repository's tree stays clean. This
+      # checkout keeps the job's token, to push the sync branch.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: consumer
+          fetch-depth: 0
+      # main, with its history and tags: friday-propagate checks that the
+      # release is on it and reads the changelog there.
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.FRIDAY_REPO }}
+          ref: main
+          path: friday
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Open the sync pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          cd friday
+          origin_refs=$(git ls-remote --tags origin)
+          tag=$(printf '%s\n' "$origin_refs" \
+            | awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ { sub("refs/tags/", "", $2); print $2 }' \
+            | sort -t. -k1.2,1n -k2,2n -k3,3n | sed -n '$p')
+          [ -n "$tag" ] || { echo "::error::Friday has no release tag"; exit 1; }
+          # The script that runs is the release's, not main's.
+          git show "refs/tags/$tag:bin/friday-propagate" > bin/friday-propagate
+          bash bin/friday-propagate --unattended --tag "$tag" ../consumer

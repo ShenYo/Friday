@@ -36,6 +36,7 @@ jobs:
           - friday-propagate
           - friday-seed-check
           - friday-status
+          - friday-sync-workflow
           - install-release
           - install-smoke
           - pre-commit

@@ -82,7 +82,7 @@ esac
 #
 # Normalising first fixes both: the message text is gone, so it cannot be
 # mistaken for the operation it names, and the flags remain visible wherever
-# they sit. A contrived `git "clean"` is not matched, which is accepted.
+# they sit. A quoted word such as `git "clean"` is read by the second copy below.
 scan_command=$(printf '%s' "$command" \
   | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g') \
   || block "cannot read the command; refusing it."
@@ -316,10 +316,14 @@ split_program='
 # substitution as -x in the word that holds it, a comment or the body of a
 # heredoc not at all. Types: c command, a arithmetic, l array, q double quotes,
 # s single quotes, e $ quotes, h the body of an unquoted heredoc.
-function push(t, cl) { d++; type[d] = t; close_[d] = cl; n[d] = 0; tail[d] = ""; blank[d] = 0; par[d] = 0 }
+function push(t, cl) { d++; type[d] = t; close_[d] = cl; n[d] = 0; tail[d] = ""; blank[d] = 0; par[d] = 0; brace[d] = 0; keep[d] = "" }
 # A frame keeps its text in chunks: one string that grows would be quadratic.
 function add(x) { tail[d] = tail[d] x; if (length(tail[d]) > 200) { piece[d, ++n[d]] = tail[d]; tail[d] = "" } }
-function lit(x) {  # text taken literally: it can end no word and no command
+function lit(x,   k) {  # text taken literally: it can end no word and no command
+  # A name the gh api rules refuse is kept beside the QUOTED that hides it.
+  if (match(x, /enablePullRequestAutoMerge|mergePullRequest|pulls\/[^\/ \t]+\/merge($|[^A-Za-z0-9_-])/)) {
+    k = substr(x, RSTART, RLENGTH); sub(/[^et]$/, "", k); keep[d] = "/" k
+  }
   if (x ~ /[ \t]/) blank[d] = 1
   else if (index(";|&<>()\047\"`#\\", x)) x = "_"
   add(x)
@@ -329,13 +333,13 @@ function pop(   i, t) {
   t = type[d]
   if (t == "q" || t == "s" || t == "e") {
     d--
-    if (blank[d + 1]) add("QUOTED")
+    if (blank[d + 1]) add("QUOTED" keep[d + 1])
     else { for (i = 1; i <= n[d + 1]; i++) add(piece[d + 1, i]); add(tail[d + 1]) }
     return
   }
   if (t == "c" || t == "a") flush()
   d--
-  if (close_[d + 1] != "" && t != "h") add(sub_[d + 1] ? "-x" : ";")
+  if (close_[d + 1] != "" && t != "h") add(sub_[d + 1] ? "-x_" : ";")
 }
 function take(   c) {  # the next character, off the next token
   c = substr(ch[i + 1], 1, 1)
@@ -357,7 +361,7 @@ $0 != "\001\001" { ch[++len] = $0; next }
       line = line x
     }
     if (k == 0 && len == 1 && tabs[hi] && ch[1] ~ /^\t+$/) k = 1
-    if (line == w && (k == len || (ch[k + 1] == ")" && close_[skipping ? d : d - 1] == ")"))) {
+    if (line == w && (k == len || ch[k + 1] == close_[skipping ? d : d - 1])) {
       if (!skipping) d--
       skipping = 0
       if (hi < hn) { hi++; if (quoted[hi]) skipping = 1; else push("h", "") }
@@ -376,23 +380,35 @@ $0 != "\001\001" { ch[++len] = $0; next }
       else if (x == "\\" && i < len) { take(); lit("_") }
       else lit(x)
     } else if (x == "\\") {
-      if (i == len) joined = 1
+      if (i == len) { joined = 1; continue }  # prev stays: the line goes on
       else if (t == "h") take()
       else if (close_[d] == "`" && y == "`") { i++; open("c", "\\`", 1) }
       else if (close_[d] == "\\`" && y == "`") { i++; pop() }
       else if (t != "q" || index("\"\\$`", substr(y, 1, 1))) lit(take())
       else add("_")
+    } else if (x == "$" && y == "$") {
+      i++; add("$$"); prev = "x"; continue
     } else if (x == "$" && y == "(") {
       i++
       if (i < len && ch[i + 1] == "(") { i++; open("a", "))", 1) } else open("c", ")", 1)
       prev = "("; continue
     } else if (x == "`") {
-      if (close_[d] == "`") pop(); else open("c", "`", 1)
-      prev = "`"; continue
+      if (close_[d] == "`") { pop(); prev = "x" } else { open("c", "`", 1); prev = "`" }
+      continue
     } else if (t == "h") {
       continue
+    } else if (x == "$" && substr(y, 1, 1) == "{") {
+      # Inside ${...} a quote, # or parenthesis is not what it is outside. A
+      # single quote counts within double quotes only after %, # or /.
+      brace[d]++
+      pat[d] = y ~ /^\{[A-Za-z0-9_]+(\[[^]]*\])?[%\/]/ || (y ~ /^\{[A-Za-z0-9_]+$/ && ch[i + 2] == "#")
+      add(x)
+    } else if (x == "}" && brace[d] > 0) {
+      brace[d]--; add(x)
     } else if (t == "q") {
-      if (x == "\"") pop(); else lit(x)
+      if (x == "\"") { if (brace[d]) push("q", ""); else pop() }
+      else if (x == "\047" && brace[d] && pat[d]) push("s", "")
+      else lit(x)
     } else if (x == "\047") {
       push("s", "")
     } else if (x == "\"") {
@@ -401,6 +417,8 @@ $0 != "\001\001" { ch[++len] = $0; next }
       i++; push("e", "")
     } else if (x == "$" && y == "\"") {
       continue
+    } else if (brace[d] > 0 && index("#()<>", x)) {
+      add(x)
     } else if (x == "#" && t != "a" && index(" \t\n;|&()`", prev)) {
       break
     } else if (x == "(") {
@@ -411,15 +429,19 @@ $0 != "\001\001" { ch[++len] = $0; next }
     } else if (x == ")") {
       if (t == "a") {
         if (par[d] > 0) { par[d]--; add(";") }
-        else { if (y == ")") i++; pop() }
-      } else if (close_[d] == ")") pop()
-      else add(";")
+        else { if (y == ")") i++; isq = sub_[d]; pop(); if (isq) { prev = "x"; continue } }
+      } else if (close_[d] == ")") {
+        # `$(date)#tag` is one word, so no comment starts there.
+        isq = sub_[d]; pop(); if (isq) { prev = "x"; continue }
+      } else add(";")
     } else if (x == "<" && y == "<" && t != "a") {
       if (i + 1 < len && ch[i + 2] == "<") { add(" <<< "); i += 2; prev = " "; continue }
       i += 2
       dash = 0; isq = 0; w = ""; q = ""
       if (i <= len && substr(ch[i], 1, 1) == "-") { dash = 1; if (length(ch[i]) == 1) i++; else ch[i] = substr(ch[i], 2) }
       for (; i <= len; i++) {
+        # Built one token at a time, so a long delimiter takes quadratic time.
+        if (length(w) > 1000) exit 3
         z = ch[i]
         if (q != "") { if (z == q) q = ""; else w = w z; continue }
         if (w == "" && !isq) { sub(/^[ \t]+/, "", z); if (z == "") continue }
@@ -431,6 +453,7 @@ $0 != "\001\001" { ch[++len] = $0; next }
         } else w = w z
       }
       i--
+      if (length(w) > 1000) exit 3
       if (w != "" || isq) { hn++; delim[hn] = w; quoted[hn] = isq; tabs[hn] = dash }
       add(" ")
     } else if (x == "<" || x == ">") {
@@ -462,7 +485,7 @@ bare=$(printf '%s' "$command" | tr -d '"\\\\$\n'"'") \
 # sed puts each character that means something to the shell on a line of its own,
 # and ends each line of the command with two \001, so awk need not walk a long
 # word character by character.
-special=$'[\\\\\'"$()`<>#;|&\001]'
+special=$'[\\\\\'"$()}`<>#;|&\001]'
 split_copy=$(printf '%s\n' "$command" \
   | sed -e "s/$special/\\
 &\\
@@ -473,9 +496,33 @@ check_gh_raw "$split_copy"
 # The rm rule above reads the first `rm` only, so the copy gets it as a pattern:
 # a recursive option before any `--`.
 rm_word='([^-[:space:];|&][^[:space:];|&]*|-[^-[:space:];|&][^[:space:];|&]*|--[^[:space:];|&]+)'
+# The git rules above find their word anywhere on the line. The copy shows quoted
+# words plain, as in `git log --grep="commit" -n 5`, so here each rule takes the
+# word only where git takes a subcommand: after git and what may precede it.
+word='[^[:space:];|&]'
+git_value_flag='(-[cC]|--git-dir|--work-tree|--namespace|--config-env|--attr-source)'
+git_redirect='[0-9&]*[<>]+&?[[:space:]]*[^[:space:];|&<>]+'
+git_global="(^|[^[:alnum:]_-])git([[:space:]]+(${git_value_flag}[[:space:]]+${word}+|[-\$]${word}*|${git_redirect}))*[[:space:]]+"
+rest='([[:space:]][^;|&]*)?[[:space:]]'
+end='([[:space:];|&]|$)'
+hooks_path='[cC][oO][rR][eE]\.[hH][oO][oO][kK][sS][pP][aA][tT][hH]'
 split_patterns=(
-  "${raw_patterns[@]}"
-  "${blocked_patterns[@]}"
+  "${git_global%'[[:space:]]+'}[[:space:]]+-c[[:space:]]*${hooks_path}"
+  "${git_global}config([[:space:]][^;|&]*)?${hooks_path}"
+  "${raw_patterns[2]}"
+  "${git_global}push${rest}(--force-with-lease|--force|-f)(=|[[:space:];|&]|\$)"
+  "${git_global}push${rest}(--delete|-d)(=|[[:space:];|&]|\$)"
+  "${git_global}push${rest}:${word}+${end}"
+  "${git_global}(commit|push)${rest}--no-verify${end}"
+  "${git_global}commit${rest}-[A-Za-z]*n[A-Za-z]*${end}"
+  "${git_global}reset[[:space:]]+--hard${end}"
+  "${git_global}clean${end}"
+  "${git_global}branch[[:space:]]+(-[dD]|--delete)${end}"
+  "${git_global}tag[[:space:]]+(-d|--delete)${end}"
+  "${git_global}stash[[:space:]]+(clear|drop)${end}"
+  "${git_global}worktree[[:space:]]+remove${end}"
+  "${git_global}remote[[:space:]]+(remove|set-url)${end}"
+  "(^|[[:space:];|&])find[[:space:]][^;|&]*-delete${end}"
   "(^|[[:space:];|&])([^[:space:];|&]*/)?rm([[:space:]]+${rm_word})*[[:space:]]+(--recursive|-[[:alnum:]]*[rR][[:alnum:]]*)([[:space:];|&]|\$)"
 )
 if [[ $split_copy =~ gh ]]; then

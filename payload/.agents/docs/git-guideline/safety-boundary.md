@@ -371,7 +371,8 @@ not assume a rule has machinery behind it because it appears in a table above.
   that names `enablePullRequestAutoMerge`, `mergePullRequest` or a
   `pulls/<n>/merge` path is refused, `$n` and `${n}` spellings included. Still
   passing: `eval`, `bash -c`, a command name or path built from a variable,
-  `gh api graphql -F query=@file`, `--input`, `-f query="$Q"`, `gh alias`, and
+  `gh api graphql -F query=@file`, `--input`, `-f query="$Q"`, a query built by
+  `"$(cat <<'E' … )"`, `gh alias`, and
   the other REST routes to a blocked operation (deleting through
   `gh api -X delete`, or changing branch protection, collaborators or
   visibility through their endpoints). Against these, the control that holds is
@@ -384,10 +385,14 @@ not assume a rule has machinery behind it because it appears in a table above.
   (`git reset >log --hard`, `gh -R o/r 2>/dev/null pr merge 12`); a quoted
   value of a `gh` flag that holds both an expansion and a space
   (`gh "$A $B" pr merge 12`).
-- **A command handed over as text.** `bash -c "…"`, `eval`, `ssh host "…"`, and
-  a heredoc with a quoted delimiter fed to a shell, where the line is wrapped or
-  quoted again (`(git reset --hard)` inside `bash <<'EOF'`). Also a `case`
-  inside a quoted `$(…)` (`"$(case a in a) git reset --hard;; esac)"`).
+- **A command handed over as text.** `bash -c "…"`, `eval "…"`, `ssh host "…"`,
+  and a heredoc fed to a shell (`bash <<EOF`, `cat <<EOF | bash`), where the
+  line is wrapped or quoted again (`(git reset --hard)` in the body).
+- **What follows some constructs may go unread.** A `case` inside a quoted
+  `$(…)` (`"$(case a in a) git reset --hard;; esac)"`), a heredoc inside the
+  `$(…)` of another heredoc's body, `$((cat <<'E' … ) | cat)` and `$[1<<2]`
+  can lose the guard its place, so that a wrapped or quoted command inside or
+  after them passes.
 - **Whether a commit actually covers one task.** A vague summary is refused
   because a lumped commit cannot be given a specific one, but a
   specific-sounding summary on a mixed commit passes.

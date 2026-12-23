@@ -251,7 +251,8 @@ for bad in \
   'gh -R $(cat repo) -t \中 pr merge 12' \
   'gh -t \中 pr merge 12' \
   '"gh" -t \中 pr merge 12' \
-  'gh -t \中 api -X PUT repos/o/r/pulls/12/merge'; do
+  'gh -t \中 api -X PUT repos/o/r/pulls/12/merge' \
+  'echo \中; git "reset" --hard'; do
   expect "blocked in a UTF-8 locale: $bad" 2 "BLOCKED" "$bad"
 done
 for allowed in \
@@ -316,6 +317,65 @@ for allowed in 'echo "git' 'echo git (' 'echo git ))' 'echo git `' 'echo git $('
   expect "unbalanced is judged: $allowed" 0 "" "$allowed"
 done
 
+# The copy shows quoted words plain, so a git rule takes its word only as the
+# subcommand: these read history and change nothing.
+for allowed in \
+  'git show "$commit" -n 1' 'git log "$last_commit..HEAD" -n 20' 'git log --grep="commit" -n 5' \
+  'git log --author="commit-bot" -n 10' 'git log "origin/feat/commit-guard" -n 1' \
+  'git show "HEAD:.githooks/pre-push" -d' 'git commit -m "clean"' 'git log --grep "clean"' 'git grep "clean"' \
+  'git add "clean"' 'git log "my-branch" -d' 'git log "old-tag" -d' 'git push origin "wip-f"'; do
+  expect "allowed as an argument: $allowed" 0 "" "$allowed"
+done
+for bad in \
+  'git "-C" . "reset" --hard' 'git -c "a=b c" "push" -f' 'git -C "$d" "reset" --hard' '(git $FLAGS reset --hard)' \
+  'git -C "$(pwd)" push "-f"' 'git --git-dir "$d" "clean" -fd' '(git 2>/dev/null reset --hard)' \
+  'git "-c" core.hooksPath=x commit' 'git "config" core.hooksPath x'; do
+  expect "blocked as the subcommand: $bad" 2 "BLOCKED" "$bad"
+done
+
+# A name the gh api rules refuse counts inside quoted text too, on the line of
+# the call and nowhere else.
+for bad in \
+  'gh api graphql -f title="a & b" -f query='\''mutation { mergePullRequest(input: {}) { x } }'\' \
+  $'gh api graphql -f query=\'mutation($id: ID!) {\n  enablePullRequestAutoMerge(input: {pullRequestId: $id}) { x }\n}\'' \
+  $'gh api graphql -f query="mutation {\n  mergePullRequest(input: {}) { x }\n}"' \
+  'gh api -f note="a; b" "repos/o/r/pulls/1/merge?x=a b"'; do
+  expect "blocked in quoted text: $bad" 2 "gh api is never allowed" "$bad"
+done
+for allowed in \
+  'git commit -m "docs: a; mergePullRequest and enablePullRequestAutoMerge"' \
+  'gh pr create --title t --body "a; mergePullRequest, repos/o/r/pulls/1/merge"' \
+  'gh api repos/o/r -f body="a; see pulls/1/merged"'; do
+  expect "allowed to name: $allowed" 0 "" "$allowed"
+done
+
+# Each of these keeps the walk's place, so what follows is still read.
+reset='(git reset --hard)'
+for bad in \
+  $'x=`cat <<\'E\'\nit\'s\nE`; ' 'echo ${line%% #*}; ' 'echo ${x:-(}; ' 'echo "$(echo ${x%(*})"; ' \
+  'echo "${v%%'\''"'\''*}"; ' 'echo "${v#'\''"'\''}"; ' 'echo "${x:-"a b"}"; ' 'echo $${; ' 'echo $(date)#tag; ' \
+  'echo `date`#tag; ' 'echo <(ls)#tag; ' 'echo $((1))#tag; ' $'echo a \\\n# it\'s\n' $'echo $\'a\\\'b\'; ' \
+  $'echo $(( (1)<<2 ))\n' $'((x<<=2))\n' $'x=$((1<<2))\n' $'cat <<<x\n' $'cat <<\\E\nit\'s\nE\n' \
+  $'cat << E\nit\'s\nE\n' $'cat <<A <<B\nit\'s\nA\nit\'s\nB\n'; do
+  expect "blocked after: $bad" 2 "BLOCKED" "$bad$reset"
+done
+for bad in \
+  'git $"reset" --hard' 'x=`echo \`git reset --hard\``' $'gi\\\nt reset --hard' 'x=$(git "reset" --hard' \
+  'export GIT_CONFIG_KEY_0=core."hooks"Path' '(gh -iXDELETE api r)' 'rm a; rm -r b' \
+  'rm -f a && git rm -r --cached b' 'git commit -m "$(date)" -n'; do
+  expect "blocked in the copy: $bad" 2 "BLOCKED" "$bad"
+done
+for allowed in \
+  "(ls)#$reset" $'cat <<E\nE)\n(git reset --hard)\nE' 'rm -- -r' 'git commit -m "$(date)n"' \
+  'rm -f "$(basename x)rc"' 'echo "${x:-it'\''s}"; git status' 'echo ${#x} # (git reset --hard)'; do
+  expect "allowed: $allowed" 0 "" "$allowed"
+done
+
+# A long heredoc delimiter is refused: reading one takes quadratic time.
+printf -v long '%01000d' 0
+expect "a delimiter of 1000 bytes is read" 0 "" $'echo git <<"'"$long"$'"\nx\n'"$long"
+expect "a delimiter over 1000 bytes is refused" 2 "cannot split the command" $'echo git <<"'"${long}0"$'"\nx'
+
 # A tool that fails or is missing refuses the call; any other error status would
 # let the command run.
 hook=$work/.agents/hooks/guard-collaborative-git.sh
@@ -339,6 +399,8 @@ break_hook 's/^  | awk "\$split_program") /  | false) /'
 expect "a failing walk blocks" 2 "cannot split the command" 'git status' "$broken"
 break_hook 's/^bare=.*/bare=$(false) \\/'
 expect "a failing tr blocks" 2 "cannot read the command" 'git status' "$broken"
+break_hook 's/^grep -Eq "\${split_args\[@\]}"/(exit 2)/'
+expect "a failing search of the copy blocks" 2 "cannot search the command" 'git status' "$broken"
 for missing in sed awk tr; do
   mkdir "$work/no-$missing"
   for tool in cat jq grep sed awk tr; do

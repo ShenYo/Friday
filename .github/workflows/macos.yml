@@ -1,0 +1,59 @@
+name: macOS
+
+# The full test run on macOS, the only supported platform. GitHub often has no
+# macOS runner to give, so CI tests every pull request on ubuntu, and this runs
+# once a commit is on main. A pull request that changes what Friday ships or
+# installs with, Markdown aside, starts it too. It must not become a required
+# check: a pull request outside these paths never reports it. On any other
+# branch:
+#   gh workflow run macos.yml --ref <branch>
+
+on:
+  pull_request:
+    paths:
+      - payload/**
+      - "!payload/**/*.md"
+      - bin/**
+      - install.sh
+      - .github/workflows/macos.yml
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As in ci.yml: a new push to a pull request cancels the run it replaces, and
+# every merged commit keeps its own result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Identify the test commits
+        run: |
+          git config --global user.name "Friday CI"
+          git config --global user.email "ci@example.invalid"
+      - name: Every test suite passes
+        run: |
+          fail=0
+          for t in tests/*.sh; do
+            echo "::group::$t"
+            if bash "$t" "$RUNNER_TEMP/$(basename "$t" .sh)"; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error::$t failed"
+              fail=1
+            fi
+          done
+          exit "$fail"
+      - name: The two READMEs agree
+        run: python3 -I bin/check-readme-parity.py README.md README.zh-TW.md bin/readme-stale-terms.txt
+      - name: The two adoption guides agree
+        run: python3 -I bin/check-readme-parity.py ADOPTING.md ADOPTING.zh-TW.md bin/readme-stale-terms.txt

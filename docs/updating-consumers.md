@@ -233,14 +233,25 @@ What it cannot do:
 
 - **Change a workflow file.** `GITHUB_TOKEN` cannot push under
   `.github/workflows/`, and the managed core holds `secret-scan.yml`. Such a
-  release is skipped before anything is pushed: the run is green, its log names the
-  file, and the notice issue stays the way. A person runs `friday-propagate`.
+  release is skipped before anything is pushed: the run is green and its log names
+  the file. A person runs `friday-propagate`. A consumer that is behind also has
+  the notice issue. One that is in sync and only lacks seeds gets no issue: only
+  the log, with a warning on the run, reports that case.
 - **Work where the default branch is not `main`.** The run fails and says so.
 - **Clean up after itself.** If creating pull requests is not allowed, the run
   fails, names the setting, and the pushed `chore/sync-managed-core-<tag>` (or
   `chore/friday-seeds-<tag>`) branch is left on the consumer. Later runs fail
   while it is there without a pull request, also when you closed that pull request
   yourself: delete the branch, or open the pull request from it by hand.
+- **Take no for an answer.** Close the pull request and delete its branch, and the
+  next run opens it again. To decline a release, set `FRIDAY_SYNC_PR` to another
+  value, or close the pull request, keep its branch and accept red runs until the
+  next release.
+
+The setting in step 2 is repository-wide: it applies to every workflow whose token
+has `pull-requests: write`, and it also lets such a token approve pull requests.
+"Never merges" describes what the script does, not a limit of the token: a token
+with `contents: write` can change `main`, and only branch rules on `main` stop it.
 
 Turning it on lets the code of Friday's release tags write to the consumer
 (`contents` and `pull-requests`). A consumer that already has the workflow gets

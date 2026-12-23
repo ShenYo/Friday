@@ -36,14 +36,22 @@ shim="$root/shim"; mkdir -p "$shim"
 cat > "$shim/gh" <<'SHIM'
 #!/usr/bin/env bash
 printf '%s\n' "$*" | sed -n 1p >> "$GH_STATE/calls"
-head=""; body=""; prev=""
+head=""; body=""; state=""; prev=""
 for a in "$@"; do
-  case "$prev" in --head) head=$a ;; --body) body=$a ;; esac
+  case "$prev" in --head) head=$a ;; --body) body=$a ;; --state) state=$a ;; esac
   prev=$a
 done
+# `gh pr` asks about the repository it stands in, so it must be the consumer.
+if [ "$1" = pr ]; then
+  case "$(git remote get-url origin 2>/dev/null)" in
+    */consumer.git) ;;
+    *) echo "shim gh: pr outside the consumer: $PWD" >&2; exit 1 ;;
+  esac
+fi
 case "$1 $2" in
   "api repos/o/r") echo "${GH_DEFAULT_BRANCH:-main}" ;;
-  "pr list") if grep -qxF "$head" "$GH_STATE/open" 2>/dev/null; then echo "https://example.invalid/pull/1"; fi ;;
+  "pr list") [ "$state" = open ] || { echo "shim gh: pr list without --state open" >&2; exit 1; }
+    if grep -qxF "$head" "$GH_STATE/open" 2>/dev/null; then echo "https://example.invalid/pull/1"; fi ;;
   "pr create")
     if [ -n "${GH_DENY:-}" ]; then
       echo "pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)" >&2
@@ -70,7 +78,34 @@ runs() { # [name]
       if (v ~ /^[|>]/) block = 1; else if (sel) print v
     }' "$wf"
 }
+# The `with:` block of the sync job's checkout into <path>.
+with_of() { # <path>
+  job sync | awk -v want="path: $1" '
+    /^      - / { if (found) exit; buf = ""; inw = 0; next }
+    /^        with:$/ { inw = 1; next }
+    inw && /^          [^ ]/ { sub(/^ +/, ""); buf = buf $0 "\n"; if ($0 == want) found = 1; next }
+    { inw = 0 }
+    END { if (found) printf "%s", buf }'
+}
+# The `env:` block of the sync job's step <name>.
+env_of() { # <name>
+  job sync | awk -v want="      - name: $1" '
+    /^      - / { sel = ($0 == want); ine = 0; next }
+    sel && /^        env:$/ { ine = 1; next }
+    ine && /^          [^ ]/ { sub(/^ +/, ""); print; next }
+    { ine = 0 }'
+}
+token='GH_TOKEN: ${{ github.token }}'
+bot='github-actions[bot]'
+mail='41898282+github-actions[bot]@users.noreply.github.com'
 out=""
+check "sync checks out the consumer: main, all history, keeps the token" \
+  '[ "$(with_of consumer)" = "$(printf "ref: main\npath: consumer\nfetch-depth: 0")" ]'
+check "sync checks out Friday: main, all history, no token" \
+  '[ "$(with_of friday)" = "$(printf "repository: \${{ env.FRIDAY_REPO }}\nref: main\npath: friday\nfetch-depth: 0\npersist-credentials: false")" ]'
+check "the branch step has the token" '[ "$(env_of "Require main as the default branch")" = "$token" ]'
+check "the sync step has the token and a Git identity" \
+  '[ "$(env_of "Open the sync pull request")" = "$(printf "%s\n" "$token" "GIT_AUTHOR_NAME: $bot" "GIT_AUTHOR_EMAIL: $mail" "GIT_COMMITTER_NAME: $bot" "GIT_COMMITTER_EMAIL: $mail")" ]'
 check "off by default: sync runs only when FRIDAY_SYNC_PR is on" \
   '[ "$(job sync | grep -E "^    if:")" = "    if: vars.FRIDAY_SYNC_PR == '\''on'\''" ]'
 check "sync runs after behind"      'job sync | grep -qx "    needs: behind"'
@@ -80,6 +115,7 @@ check "no \${{ }} inside a run block" '! runs | grep -qF "\${{"'
 runs "Open the sync pull request" > "$root/step.sh"
 runs "Require main as the default branch" > "$root/branch-step.sh"
 check "the two sync steps are found" '[ -s "$root/step.sh" ] && [ -s "$root/branch-step.sh" ]'
+check "the script is told which release" 'grep -qF -- "--unattended --tag \"\$tag\" ../consumer" "$root/step.sh"'
 
 # --- the step, run ---
 # A kit at release v1.0.0, a consumer in sync with it that holds every seed,
@@ -118,7 +154,7 @@ workspace() {
 run() { # sets rc and out
   workspace
   out=$(cd "$ws" && PATH="$shim:$PATH" GH_STATE="$state" GH_TOKEN=x GITHUB_REPOSITORY=o/r \
-        bash -eo pipefail "$root/step.sh" 2>&1)
+        bash -e "$root/step.sh" 2>&1)
   rc=$?
 }
 heads() { git -C "$d/consumer.git" for-each-ref --format='%(refname:strip=2)' refs/heads | tr '\n' ' '; }
@@ -138,6 +174,11 @@ check "second run: green"               '[ "$rc" -eq 0 ]'
 check "second run: says it is open"     'printf "%s" "$out" | grep -q "already open: https://example.invalid/pull/1"'
 check "second run: no second pull request, branch untouched" \
   '[ "$(creates)" -eq 1 ] && [ "$(git -C "$d/consumer.git" rev-parse "$branch")" = "$tip" ]'
+# A person closed the pull request and kept the branch.
+mv "$state/open" "$state/closed"
+run
+check "closed pull request, branch kept: the run fails, none is opened" \
+  '[ "$rc" -ne 0 ] && printf "%s" "$out" | grep -q "already exists" && [ "$(creates)" -eq 1 ]'
 # The same state on a person's machine is refused, as before.
 workspace
 out=$(PATH="$shim:$PATH" GH_STATE="$state" bash "$ws/friday/bin/friday-propagate" "$ws/consumer" 2>&1); rc=$?
@@ -153,6 +194,7 @@ check "workflow file changed: green"    '[ "$rc" -eq 0 ]'
 check "workflow file changed: nothing pushed, no pull request" '[ "$(heads)" = "main " ] && [ "$(creates)" -eq 0 ]'
 check "workflow file changed: the log names it" \
   'printf "%s" "$out" | grep -q "workflow file, which GITHUB_TOKEN cannot push: .github/workflows/secret-scan.yml"'
+check "workflow file changed: no warning, the notice issue reports it" '! printf "%s" "$out" | grep -q "^::warning::"'
 workspace
 out=$(PATH="$shim:$PATH" GH_STATE="$state" bash "$ws/friday/bin/friday-propagate" "$ws/consumer" 2>&1); rc=$?
 check "without --unattended: a workflow file is carried, no approval line" \
@@ -168,6 +210,8 @@ run
 check "workflow seed offered: green, nothing pushed" '[ "$rc" -eq 0 ] && [ "$(heads)" = "main " ] && [ "$(creates)" -eq 0 ]'
 check "workflow seed offered: the log names it" \
   'printf "%s" "$out" | grep -q "GITHUB_TOKEN cannot push: .github/workflows/friday-behind.yml"'
+check "workflow seed only: a warning names it" \
+  'printf "%s\n" "$out" | grep -q "^::warning::.*\.github/workflows/friday-behind\.yml"'
 
 setup; release_change "$managed"; GH_DENY=1 run; unset GH_DENY
 check "creation refused: the run fails" '[ "$rc" -ne 0 ]'
@@ -178,6 +222,17 @@ run
 check "after a refused creation: the next run fails on the leftover branch" \
   '[ "$rc" -ne 0 ] && printf "%s" "$out" | grep -q "already exists"'
 
+setup; release_change "$managed"
+printf '#!/bin/sh\necho "rejected by a branch rule" >&2\nexit 1\n' > "$d/consumer.git/hooks/pre-receive"
+chmod +x "$d/consumer.git/hooks/pre-receive"
+run
+check "push rejected: the run fails and says why" \
+  '[ "$rc" -ne 0 ] && [ "$(creates)" -eq 0 ] && printf "%s" "$out" | grep -q "rejected by a branch rule"'
+workspace
+out=$(PATH="$shim:$PATH" GH_STATE="$state" bash "$ws/friday/bin/friday-propagate" "$ws/consumer" 2>&1); rc=$?
+check "without --unattended: a rejected push stays one line" \
+  '[ "$rc" -eq 1 ] && printf "%s" "$out" | grep -q "push failed" && ! printf "%s" "$out" | grep -q "rejected by a branch rule"'
+
 # The script that runs is the release's, not what main holds now.
 setup; release_change "$managed"
 printf '#!/usr/bin/env bash\necho MAIN-SCRIPT; exit 9\n' > "$kit/bin/friday-propagate"
@@ -186,7 +241,7 @@ run
 check "the release's script runs, not main's" '[ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]'
 
 setup
-branch_run() { out=$(PATH="$shim:$PATH" GH_STATE="$state" GH_DEFAULT_BRANCH=$1 GITHUB_REPOSITORY=o/r bash -eo pipefail "$root/branch-step.sh" 2>&1); rc=$?; }
+branch_run() { out=$(PATH="$shim:$PATH" GH_STATE="$state" GH_DEFAULT_BRANCH=$1 GITHUB_REPOSITORY=o/r bash -e "$root/branch-step.sh" 2>&1); rc=$?; }
 branch_run main
 check "default branch main: goes on"    '[ "$rc" -eq 0 ]'
 branch_run trunk

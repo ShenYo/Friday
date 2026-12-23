@@ -47,8 +47,10 @@
 # run's GITHUB_TOKEN (the sync job of friday-behind.yml). Three things differ:
 # a sync branch with an open pull request is skipped, not refused; a consumer
 # whose sync would write a file under .github/workflows/ is skipped before
-# anything is made, since that token cannot push one; and the pull request and
-# a failed `gh pr create` say what a person has to do on GitHub.
+# anything is made, since that token cannot push one (with a `::warning::` when
+# only seeds were to be offered); a failed push shows the end of Git's error;
+# and the pull request and a failed `gh pr create` say what a person has to do
+# on GitHub.
 #
 # What it never does:
 #
@@ -620,7 +622,8 @@ for target in "$@"; do
   fi
 
   # A workflow's GITHUB_TOKEN may not push a workflow file, so say so now,
-  # before a branch exists. Green: the notice issue is what reports it.
+  # before a branch exists. Green. A consumer that is behind also has the notice
+  # issue; for one that is in sync, only this log reports it, hence a warning.
   if $unattended; then
     workflows=""
     for rel in ${moved+"${moved[@]}"} ${offers+"${offers[@]}"}; do
@@ -629,6 +632,7 @@ for target in "$@"; do
     if [ -n "$workflows" ]; then
       note "SKIPPED — this change writes a workflow file, which GITHUB_TOKEN cannot push:$workflows"
       note "Nothing was pushed. A person runs friday-propagate on their own machine for this release."
+      ! $seeds_only || echo "::warning::friday-propagate: seeds not offered, GITHUB_TOKEN cannot push a workflow file:$workflows"
       skipped=$((skipped + 1)); continue
     fi
   fi
@@ -1027,8 +1031,12 @@ MSG
   fi
   # The consumer goes back to main either way from here: the sync commit is
   # on its own branch, and leaving a person's checkout on it is a surprise.
-  if ! git -C "$target" push -q -u origin "$branch" 2>/dev/null; then
+  # Only stderr is captured: what a hook prints on stdout still shows.
+  if ! { push_err=$(git -C "$target" push -q -u origin "$branch" 2>&1 1>&3 3>&-); } 3>&1; then
     note "push failed"
+    # No one has this clone after a workflow run, so say why. More than the
+    # last line: Git's last one only says that the push failed.
+    ! $unattended || printf '%s\n' "$push_err" | tail -n 5 | sed 's/^/    /'
     git -C "$target" checkout -q main
     refused=$((refused + 1)); continue
   fi

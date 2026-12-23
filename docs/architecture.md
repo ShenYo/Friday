@@ -46,6 +46,9 @@ it there. A change travels as a release and then as a pull request:
    consumer receives, and it runs locally rather than in CI because of the
    access it needs
    ([why](./updating-consumers.md#why-this-is-a-local-command-and-not-a-ci-bot)).
+   The exception: a consumer that turns it on has its own workflow run the
+   script on itself
+   ([details](./updating-consumers.md#letting-the-consumer-open-its-own-sync-pull-request)).
 4. **Each consumer whose managed core is behind gets one pull request**,
    unless propagation refuses it. A consumer that is in sync gets nothing,
    unless it lacks a seed it was never offered: then it gets a seeds-only pull

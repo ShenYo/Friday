@@ -13,46 +13,72 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run it replaces, so that run stops
-# holding a runner (an account may run only 5 macOS jobs at once). A run on
+# The suites run on ubuntu here, and on macOS in macos.yml.
+#
+# A new push to a pull request cancels the run it replaces. A run on
 # main is grouped by its commit, so every merged commit keeps its own result.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
-  tests:
+  # One job per suite, so a pull request waits only for the slowest one.
+  suite:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only while Linux support is paused (#124). The one-entry matrix
-        # keeps the required check's name, tests (macos-latest).
-        os: [macos-latest]
-    runs-on: ${{ matrix.os }}
+        suite:
+          - agy-adapter
+          - auto-merge-hook
+          - check-auto-merge
+          - friday-behind-notice
+          - friday-lock
+          - friday-propagate
+          - friday-seed-check
+          - friday-status
+          - install-release
+          - install-smoke
+          - pre-commit
+          - readme-parity
+          - ruleset
+          - secret-scan
+          - setup
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Identify the test commits
         run: |
           git config --global user.name "Friday CI"
           git config --global user.email "ci@example.invalid"
-      - name: Every test suite passes
+      - run: bash "tests/${{ matrix.suite }}.sh" "$RUNNER_TEMP/${{ matrix.suite }}"
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The suite list above names every test suite
         run: |
-          fail=0
-          for t in tests/*.sh; do
-            echo "::group::$t"
-            if bash "$t" "$RUNNER_TEMP/$(basename "$t" .sh)"; then
-              echo "::endgroup::"
-            else
-              echo "::endgroup::"
-              echo "::error::$t failed"
-              fail=1
-            fi
-          done
-          exit "$fail"
+          want=$(find tests -maxdepth 1 -name '*.sh' -exec basename {} .sh \; | sort)
+          got=$(sed -n 's/^          - \([a-z0-9_-]*\)$/\1/p' .github/workflows/ci.yml | sort)
+          diff <(echo "$want") <(echo "$got")
       - name: The two READMEs agree
         run: python3 -I bin/check-readme-parity.py README.md README.zh-TW.md bin/readme-stale-terms.txt
       - name: The two adoption guides agree
         run: python3 -I bin/check-readme-parity.py ADOPTING.md ADOPTING.zh-TW.md bin/readme-stale-terms.txt
+
+  # The required check. It always runs: a skipped job would count as passed.
+  tests:
+    if: always()
+    needs: [suite, checks]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every suite and check passed
+        env:
+          SUITE: ${{ needs.suite.result }}
+          CHECKS: ${{ needs.checks.result }}
+        run: |
+          echo "suite=$SUITE checks=$CHECKS"
+          [ "$SUITE" = success ] && [ "$CHECKS" = success ]
 
   seed-changes:
     runs-on: ubuntu-latest

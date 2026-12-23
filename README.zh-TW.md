@@ -13,10 +13,11 @@
 - **兩條路徑。** *使用 `ShenYo/Friday` 的 release*（預設）：安裝最新的 release，之後的 release 以
   pull request 收取；見[選擇路徑](./ADOPTING.zh-TW.md#選擇路徑)。*Fork 並發行自己的 release*（進階）：
   見[從 fork 發行 release](./ADOPTING.zh-TW.md#從-fork-發行-release)。
-- **支援範圍。** 以 macOS 與 Claude Code 為先。Codex 尚待處理。不支援 Linux 與 Windows，CI 只在
-  macOS 上執行測試套件（[#124](https://github.com/ShenYo/Friday/issues/124)）。
-- **先備條件。** Git、Bash 與 `jq`（`friday-propagate` 另需 `gh`，須已登入且對每個 consumer 有 push 權限，用來開 pull request；`agy` hook adapter 另需 `mktemp`、`perl` 與 `sleep`，任一必要工具缺漏時會拒絕所有 `agy` `run_command`）。CI 在
-  macOS 內建的 Bash 3.2 下執行測試套件；Linux 暫停期間不測 Bash 5。
+- **支援範圍。** 以 macOS 與 Claude Code 為先。Codex 尚待處理。不支援 Linux 與 Windows
+  （[#124](https://github.com/ShenYo/Friday/issues/124)）：PR 的 CI 在 ubuntu 上執行測試套件；merge 後，
+  以及 PR 改到 payload、`bin/` 或 `install.sh` 時，也會在 macOS 上執行。
+- **先備條件。** Git、Bash 與 `jq`（`friday-propagate` 另需 `gh`，須已登入且對每個 consumer 有 push 權限，用來開 pull request；`agy` hook adapter 另需 `mktemp`、`perl` 與 `sleep`，任一必要工具缺漏時會拒絕所有 `agy` `run_command`）。macOS
+  的測試用內建的 Bash 3.2 執行，ubuntu 的用 Bash 5。
 - **你可以依賴什麼。** release 的版本號是 `vMAJOR.MINOR.PATCH`，但這不是嚴格的 semantic versioning：任何改動 consumer
   自有 seed 的 release（PATCH 也一樣）都需要手動修改，其 Seed changes 段落會告訴你怎麼改（[規則](./docs/releases.md#releases)，英文）。自 `v1.2.0` 起，每個改動 consumer 自有 seed 的 release，其 changelog 條目都附有遷移說明
   （[Seed changes](./CHANGELOG.md#seed-changes)，英文）；CI 以 `bin/friday-seed-check` 強制檢查。
@@ -71,7 +72,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
   `friday-propagate` 會在每個落後的 consumer 開一個 sync PR，並把該 consumer 缺少的 seed 各提供一次；
   `friday-lock check` 回報 consumer 自己的狀態，本 README 不追蹤。被提供時 `.agents/hooks.json` 與
   `.gitleaks.toml` 必須保留，因為 self-check 與 secret scan 需要它們（見 [Seeds lag by design](./docs/architecture.md#seeds-lag-by-design)）。
-- `main` 上要求 CI：macOS 上的測試、shellcheck 與 gitleaks
+- `main` 上要求 CI：ubuntu 上的測試、shellcheck 與 gitleaks
   （[`ci.yml`](./.github/workflows/ci.yml)）。
 
 已知限制與待辦：

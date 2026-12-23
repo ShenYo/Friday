@@ -77,7 +77,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 
 已知限制與待辦：
 
-- 只有一位維護者；備援決定採用 GitHub successor，人選尚未設定（見[生命週期治理](./docs/releases.md#lifecycle-governance-b06)）。
+- 只有一位維護者；維護者身故後由 GitHub successor 接手，人選尚未設定（見[生命週期治理](./docs/releases.md#lifecycle-governance-b06)）。
 - 目前只有維護者自己的兩個私有 repository（`pet_care` 與 Finance）採用；還沒有第三個 consumer。
 - 新機器安裝尚未由獨立的採用者 replay 過。
 - External-runtime 的收尾：Codex 僅有有限的量測（Codex 0.166.0 hook probes），尚未跨各 consumer 安裝與版本驗證；Friday 尚未驗證 Gemini CLI 與 Antigravity IDE（2.36.0）行為；`agy` CLI（`1.5.20`–`1.5.25`）會載入 `AGENTS.md` 與 `.agents/AGENTS.md` 並找得到 `.agents/skills/` 下的專案 Skills，在 `1.5.25` 上並透過 `.agents/hooks.json` 與 `.agents/hooks/agy-pretool-adapter.sh` 將 `run_command` 接到兩支專案 guard（只涵蓋 `run_command`，其他所有 `agy` 工具——包含任何會傳送輸入給執行中指令的工具——皆未涵蓋；在 `1.5.25` 上，任何在印出合法 JSON 前發生的 hook 失敗，例如 `.agents/hooks.json` 遺失／無效、launcher shell 失敗，或在負載下超過 `agy` 的 30 秒 hook 逾時，仍會 fail open）。

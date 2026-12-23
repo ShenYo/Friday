@@ -120,8 +120,9 @@ This section is normative for Friday's MVP lifecycle.
 - The repository owner is the primary Friday maintainer, accountable for release
   review, recovery proposals, and recording the decision. The owner chose a
   [GitHub successor](https://docs.github.com/en/repositories/creating-and-managing-repositories/access-to-repositories#about-successors)
-  as the backup (2026-12-23): after the owner's death that person can transfer or
-  archive the repository. Naming one in the account settings is **PENDING**.
+  as the backup (2026-12-23): after the owner's death that person can ask GitHub
+  Support, with proof and a waiting period, to transfer or archive the repository.
+  Inviting one in the account settings, and their acceptance, is **PENDING**.
   Until then, and for anyone else, the fallback is a fork, which cuts its own
   releases. Neither covers a temporary absence: releases and merges wait.
 - A release is an annotated tag `vMAJOR.MINOR.PATCH` on a reviewed commit on

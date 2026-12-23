@@ -100,8 +100,9 @@ if [[ $command =~ $disable_auto_form ]]; then
   exit 0
 fi
 # Reading the hooks path changes nothing, and the pattern on the config key
-# below cannot tell a read from a write. Only these two whole commands pass.
-read_hooks_path_form='^git config (--get )?core\.hooksPath$'
+# below cannot tell a read from a write. Only a whole command that names the key
+# last, after options that only read, passes.
+read_hooks_path_form='^git config( (--get|--get-all|--show-origin|--show-scope|--local|--global|--system))* core\.hooksPath$'
 if [[ $command =~ $read_hooks_path_form ]]; then
   exit 0
 fi
@@ -175,13 +176,9 @@ blocked_patterns=(
   "git[[:space:]][^;|&]*push[^;|&]*(--force-with-lease|--force|-f)(=|[[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*reset[[:space:]]+--hard([[:space:];|&]|\$)"
   "git[[:space:]]([^;|&]*[[:space:]])?clean([[:space:];|&]|\$)"
-  "git[[:space:]][^;|&]*branch[[:space:]]+(-[dD]|--delete)([[:space:];|&]|\$)"
-  "git[[:space:]][^;|&]*tag[[:space:]]+(-d|--delete)([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*push[^;|&]*(--delete|-d)([=[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*push[[:space:]][^;|&]*[[:space:]]:[^[:space:];|&]+([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*stash[[:space:]]+(clear|drop)([[:space:];|&]|\$)"
-  "git[[:space:]][^;|&]*worktree[[:space:]]+remove([[:space:];|&]|\$)"
-  "git[[:space:]][^;|&]*remote[[:space:]]+(remove|set-url)([[:space:];|&]|\$)"
   "(^|[[:space:];|&])find[[:space:]][^;|&]*-delete([[:space:];|&]|\$)"
   # Bypassing the commit-time hooks. Those hooks are where the secret scan and
   # the message checks actually run, so skipping them turns the whole contract
@@ -253,10 +250,35 @@ for pattern in "${raw_patterns[@]}"; do
   fi
 done
 
+auto_merge_words="(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+pr${gh_flags}[[:space:]]+merge[[:space:]]([^;|&]*[[:space:]])?--auto([[:space:];|&=]|\$)"
+if [[ $scan_command =~ $auto_merge_words ]]; then
+  block "'$command' is refused: auto-merge is armed only as 'gh pr merge <n> --auto --squash -R owner/repo', alone on the line."
+fi
+
+# `git log --grep clean` and `git log -- clean` only read, so the word is taken
+# out of the copy the patterns below search.
+log_read='(^|[;&|][[:space:]]*)(git([[:space:]]+(--no-pager|-C[[:space:]]+[^-[:space:];&|$()<>`][^[:space:];&|$()<>`]*))*[[:space:]]+log([[:space:]][^;&|$()<>`]*)?[[:space:]](--grep[[:space:]=]|--[[:space:]]))clean([[:space:];&|]|$)'
+if [[ $scan_command == *log*clean* ]]; then
+  scan_command=$(printf '%s\n' "$scan_command" | sed -E "s#$log_read#\\1\\2PATH\\7#g") \
+    || block "cannot read the command; refusing it."
+fi
+
 for pattern in "${blocked_patterns[@]}"; do
   if grep -Eq "$pattern" < <(printf '%s\n' "$scan_command"); then
     block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
   fi
+done
+
+# What Git can undo: deleting a local branch or tag, a worktree or a tracked
+# file without force, and changing a remote. These are judged last, after every
+# refusal, and Claude Code asks the person instead of refusing.
+recoverable=false
+for pattern in \
+  "git[[:space:]][^;|&]*branch[[:space:]]+(-[dD]|--delete)([[:space:];|&]|\$)" \
+  "git[[:space:]][^;|&]*tag[[:space:]]+(-d|--delete)([[:space:];|&]|\$)" \
+  "git[[:space:]][^;|&]*worktree[[:space:]]+remove([[:space:];|&]|\$)" \
+  "git[[:space:]][^;|&]*remote[[:space:]]+(remove|set-url)([[:space:];|&]|\$)"; do
+  if grep -Eq "$pattern" < <(printf '%s\n' "$scan_command"); then recoverable=true; fi
 done
 
 # A flag's value can be one word to the shell and several to the patterns, as in
@@ -523,11 +545,7 @@ split_patterns=(
   "${git_global}commit${rest}-[A-Za-z]*n[A-Za-z]*${end}"
   "${git_global}reset[[:space:]]+--hard${end}"
   "${git_global}clean${end}"
-  "${git_global}branch[[:space:]]+(-[dD]|--delete)${end}"
-  "${git_global}tag[[:space:]]+(-d|--delete)${end}"
   "${git_global}stash[[:space:]]+(clear|drop)${end}"
-  "${git_global}worktree[[:space:]]+remove${end}"
-  "${git_global}remote[[:space:]]+(remove|set-url)${end}"
   "(^|[[:space:];|&])find[[:space:]][^;|&]*-delete${end}"
   "(^|[[:space:];|&])([^[:space:];|&]*/)?rm([[:space:]]+${rm_word})*[[:space:]]+(--recursive|-[[:alnum:]]*[rR][[:alnum:]]*)([[:space:];|&]|\$)"
 )
@@ -548,3 +566,72 @@ esac
 if [[ $split_copy =~ gh ]]; then
   check_gh_rewritten "$split_copy"
 fi
+
+# Every refusal has been judged. What is left is what Git can undo. Each such
+# command must be written plainly: a known option, and words that cannot turn
+# into one. Anything else is refused, as it is where the guard cannot ask.
+named() { printf '%s' "git[[:space:]]([^;|&]*[[:space:]])?$1([[:space:]]|\$)"; }
+candidate_patterns=(
+  -e "$(named 'branch[[:space:]]+(-[dD]|--delete)')"
+  -e "$(named 'tag[[:space:]]+(-d|--delete)')"
+  -e "$(named 'worktree[[:space:]]+remove')"
+  -e "$(named 'remote[[:space:]]+(remove|set-url)')"
+  -e "${git_global}rm${end}"
+  -e "${git_global}remote([[:space:]]+(-v|--verbose))*[[:space:]]+rm${end}"
+)
+# A redirection to another descriptor or to /dev/null writes no file.
+segments=$(printf '%s\n' "$split_copy" \
+  | sed -E -e 's/[0-9]*>&[0-9]+/ /g' -e 's#[0-9]*>[[:space:]]*/dev/null([[:space:];|&]|$)# \1#g' \
+  | tr ';|&' '\n\n\n') || block "cannot read the command; refusing it."
+status=0
+candidates=$(grep -E "${candidate_patterns[@]}" < <(printf '%s\n' "$segments")) || status=$?
+[ "$status" -le 1 ] || block "cannot search the command; refusing it."
+if [ "$status" -eq 1 ] && ! "$recoverable"; then
+  exit 0
+fi
+
+refusal="'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
+# Claude Code is known by the path its launcher runs and by its payload. It is
+# asked only in the permission modes where an ask reaches the person.
+case ${BASH_SOURCE[0]} in
+  .claude/hooks/guard-collaborative-git.sh | */.claude/hooks/guard-collaborative-git.sh) ;;
+  *) block "$refusal" ;;
+esac
+printf '%s' "$input" | jq -e '.hook_event_name == "PreToolUse"
+  and (.permission_mode == "default" or .permission_mode == "acceptEdits" or .permission_mode == "auto")' \
+  >/dev/null 2>&1 || block "$refusal"
+
+unclear="'$command' is refused: the guard cannot tell what it would delete or change. Write each such Git command plainly, with no variable, substitution, forced or abbreviated option, or ask the user to run it."
+[ -n "$candidates" ] || block "$unclear"
+# $'…' can spell any option, and an expansion inside quotes can add words.
+[[ $command != *\$\'* ]] || block "$unclear"
+if [[ $candidates == *QUOTED* && $command == *[\$\`]* ]]; then
+  block "$unclear"
+fi
+# `[` stays last: before `=`, macOS's grep reads `[=` as an equivalence class.
+value='[^][:space:]*?{$`<>()=[-][^[:space:]$`<>()]*'
+git_plain="^[[:space:]]*git([[:space:]]+(--no-pager|-C[[:space:]]+${value}))*[[:space:]]+"
+forms=(
+  'delete a local branch' "branch([[:space:]]+(-[dDrq]|--delete|--remotes|--quiet|${value}))+"
+  'delete a local tag' "tag([[:space:]]+(-d|--delete|${value}))+"
+  'remove a worktree' "worktree[[:space:]]+remove([[:space:]]+${value})+"
+  'remove tracked files' "rm([[:space:]]+(--cached|--quiet|--dry-run|--ignore-unmatch|-[qn]|--|${value}))+"
+  'remove a remote' "remote([[:space:]]+(-v|--verbose))*[[:space:]]+(remove|rm)([[:space:]]+${value})+"
+  "change a remote's URL" "remote[[:space:]]+set-url([[:space:]]+(--push|--add|--delete|${value}))+"
+)
+plain=()
+operations=''
+for ((i = 0; i < ${#forms[@]}; i += 2)); do
+  pattern="${git_plain}${forms[i + 1]}[[:space:]]*\$"
+  plain+=(-e "$pattern")
+  if grep -Eq "$pattern" < <(printf '%s\n' "$candidates"); then
+    operations="${operations:+$operations, }${forms[i]}"
+  fi
+done
+status=0
+grep -Evq "${plain[@]}" < <(printf '%s\n' "$candidates") || status=$?
+[ "$status" -eq 1 ] || block "$unclear"
+
+jq -cn --arg reason "This would $operations; Git can undo it. Agent: before calling it again, state the intent, why it is needed and what you checked. Person: allow it only if that is what you want." \
+  '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$reason}}' \
+  || block "$refusal"

@@ -240,9 +240,17 @@ target and command, then ask the user to run it directly.
 | Detaching a remote | removing or rewriting a Git remote URL |
 | Destroying remote state | deleting a GitHub repository or a GitHub Release (`gh release delete`); a GitHub API `DELETE` request |
 
-Deleting a merged branch is routine housekeeping for a person and still sits
-here, because an agent cannot reliably tell a merged branch from one that only
-looks merged, and the mistake costs unpushed work.
+In Claude Code, the guard turns these into a permission prompt, so the person
+decides there: `git branch -d|-D`, `git tag -d`, `git worktree remove` and
+`git rm` without `-f`/`--force`, and `git remote set-url|remove|rm`, each
+written plainly, in the `default`, `acceptEdits` or `auto` permission mode.
+Before calling one, the agent states the intent, why it is needed and what it
+checked. Everywhere else, Codex and `agy` included, the person runs it.
+
+Deleting a merged branch is routine housekeeping and still sits here, because
+an agent cannot reliably tell a merged branch from one that only looks merged,
+and the mistake costs unpushed work. So the person decides: in the prompt, or by
+running it where the CLI cannot ask.
 
 ## The server-side ruleset
 
@@ -361,8 +369,8 @@ probing the guard directly; treat every row here as instruction-only, and do
 not assume a rule has machinery behind it because it appears in a table above.
 
 - **Local prohibitions, in some spelling.** The guard matches command shapes,
-  not operations. `git restore`, `git checkout -- <path>`, `git rm <file>`,
-  `git remote rm` and `git update-ref -d` reach a prohibited outcome locally
+  not operations. `git restore`, `git checkout -- <path>` and
+  `git update-ref -d` reach a prohibited outcome locally
   without matching a pattern, and plumbing equivalents of a blocked porcelain
   command generally do too. What leaves the machine is covered by `pre-push`
   below; what stays local is not.

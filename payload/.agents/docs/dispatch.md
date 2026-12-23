@@ -111,7 +111,9 @@ worktree.
   [`git-guideline/safety-boundary.md`](git-guideline/safety-boundary.md): after
   integrating or accepting the work, name the exact `git worktree remove` and
   `git branch -D` commands and the path of any verifier throwaway copy for a
-  person to remove.
+  person to remove. In Claude Code the Commander may call those two Git
+  commands itself: the guard turns each into a permission prompt, and the
+  person decides there.
 
 ## Brief header and report contract
 

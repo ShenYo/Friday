@@ -11,7 +11,7 @@ runs before every Bash tool call and refuses:
 
 - `git push --force` / `--force-with-lease`, `reset --hard`, `clean`,
   `branch -D`, `stash clear|drop`, `worktree remove`,
-  `remote remove|set-url`
+  `remote remove|set-url`, `git rm`
 - `find … -delete`, `gh repo delete`, `gh release delete|delete-asset`,
   `gh api -X DELETE`, with or without `gh` flags such as `-R` before or between
   the subcommand words (spellings that still pass are listed under
@@ -20,6 +20,16 @@ runs before every Bash tool call and refuses:
   `--` cannot smuggle one past
 
 An agent that hits one is told to ask the user to run the command themselves.
+
+In Claude Code, what Git can undo asks you in a permission prompt instead: `git
+branch -d|-D`, `git tag -d`, `git worktree remove` and `git rm` without force,
+and `git remote set-url|remove|rm`. The guard knows Claude Code by the path its
+launcher runs (`.claude/hooks/`) and by the payload, and asks only in the
+`default`, `acceptEdits` and `auto` permission modes; in `plan`, `dontAsk`,
+`bypassPermissions` or an unknown mode it refuses. It also refuses a command it
+cannot read as a plain one (a variable, a substitution, an unquoted glob that
+could become an option, an abbreviated or forced option), and anything refused
+elsewhere on the line. Codex and `agy` refuse all of these.
 Claude Code Bash and Codex Bash/`apply_patch` receive static project wiring to
 the shared guard. Codex runtime behavior was measured on codex-cli 0.166.0 in
 reviewed, disposable synthetic hook fixtures, not in a full payload installation

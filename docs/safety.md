@@ -22,14 +22,22 @@ runs before every Bash tool call and refuses:
 An agent that hits one is told to ask the user to run the command themselves.
 
 In Claude Code, what Git can undo asks you in a permission prompt instead: `git
-branch -d|-D`, `git tag -d`, `git worktree remove` and `git rm` without force,
+branch -d|-D`, `git tag -d`, `git worktree remove` without force, `git rm` without `-f`/`--force` and without `-r`,
 and `git remote set-url|remove|rm`. The guard knows Claude Code by the path its
 launcher runs (`.claude/hooks/`) and by the payload, and asks only in the
 `default`, `acceptEdits` and `auto` permission modes; in `plan`, `dontAsk`,
 `bypassPermissions` or an unknown mode it refuses. It also refuses a command it
 cannot read as a plain one (a variable, a substitution, an unquoted glob that
 could become an option, an abbreviated or forced option), and anything refused
-elsewhere on the line. Codex and `agy` refuse all of these.
+elsewhere on the line. So that the prompt never covers Git work it does not
+name, it also refuses when the line holds a heredoc or a redirection (other than
+one ending a command, to another descriptor or `/dev/null`), runs a command
+named by a variable, runs text in a shell
+(`bash`, `sh -c`, `eval`, `ssh`, `xargs` and the like), or names `git`, `gh`,
+`rm -r` or `find -delete` where no command starts, such as in a message or a
+comment. A quoted word with a blank
+beside a `$` anywhere on the line is refused too (`git rm "my file"; echo $?`).
+Codex and `agy` refuse all of these.
 Claude Code Bash and Codex Bash/`apply_patch` receive static project wiring to
 the shared guard. Codex runtime behavior was measured on codex-cli 0.166.0 in
 reviewed, disposable synthetic hook fixtures, not in a full payload installation

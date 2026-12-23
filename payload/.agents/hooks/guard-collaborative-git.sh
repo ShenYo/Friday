@@ -577,11 +577,16 @@ candidate_patterns=(
   -e "$(named 'worktree[[:space:]]+remove')"
   -e "$(named 'remote[[:space:]]+(remove|set-url)')"
   -e "${git_global}rm${end}"
-  -e "${git_global}remote([[:space:]]+(-v|--verbose))*[[:space:]]+rm${end}"
+  -e "${git_global}remote([[:space:]]+(-v|--verbose))*[[:space:]]+(remove|rm|set-url)${end}"
 )
-# A redirection to another descriptor or to /dev/null writes no file.
+# A redirection that ends its command and writes no file, to another descriptor
+# or to /dev/null, is dropped. Any other stays, and refuses the ask below: inside
+# a command it hides words from every rule above. The `&` or `|` of one ends no
+# command, so it goes before the text is cut there.
+harmless='([0-9]*>&[0-9]+|[0-9]*[<>]&-|(&|[0-9]*)>>?[[:space:]]*/dev/null)'
 segments=$(printf '%s\n' "$split_copy" \
-  | sed -E -e 's/[0-9]*>&[0-9]+/ /g' -e 's#[0-9]*>[[:space:]]*/dev/null([[:space:];|&]|$)# \1#g' \
+  | sed -E -e "s#(${harmless}[[:space:]]*)+([;|&)]|\$)# \\4#g" \
+    -e 's/&>>?/>/g' -e 's/>&/>/g' -e 's/<&/</g' -e 's/>\|/>/g' \
   | tr ';|&' '\n\n\n') || block "cannot read the command; refusing it."
 status=0
 candidates=$(grep -E "${candidate_patterns[@]}" < <(printf '%s\n' "$segments")) || status=$?
@@ -612,12 +617,12 @@ fi
 value='[^][:space:]*?{$`<>()=[-][^[:space:]$`<>()]*'
 git_plain="^[[:space:]]*git([[:space:]]+(--no-pager|-C[[:space:]]+${value}))*[[:space:]]+"
 forms=(
-  'delete a local branch' "branch([[:space:]]+(-[dDrq]|--delete|--remotes|--quiet|${value}))+"
-  'delete a local tag' "tag([[:space:]]+(-d|--delete|${value}))+"
-  'remove a worktree' "worktree[[:space:]]+remove([[:space:]]+${value})+"
+  'delete a local branch' "branch([[:space:]]+(-[dDrq]|--delete|--remotes|--quiet|--|${value}))+"
+  'delete a local tag' "tag([[:space:]]+(-d|--delete|--|${value}))+"
+  'remove a worktree (its ignored files go too, and Git cannot restore them)' "worktree[[:space:]]+remove([[:space:]]+(--|${value}))+"
   'remove tracked files' "rm([[:space:]]+(--cached|--quiet|--dry-run|--ignore-unmatch|-[qn]|--|${value}))+"
-  'remove a remote' "remote([[:space:]]+(-v|--verbose))*[[:space:]]+(remove|rm)([[:space:]]+${value})+"
-  "change a remote's URL" "remote[[:space:]]+set-url([[:space:]]+(--push|--add|--delete|${value}))+"
+  'remove a remote (its URL is not kept, so note it first)' "remote([[:space:]]+(-v|--verbose))*[[:space:]]+(remove|rm)([[:space:]]+${value})+"
+  "change a remote's URL (the old URL is not kept, so note it first)" "remote[[:space:]]+set-url([[:space:]]+(--push|--add|--delete|${value}))+"
 )
 plain=()
 operations=''
@@ -632,6 +637,32 @@ status=0
 grep -Evq "${plain[@]}" < <(printf '%s\n' "$candidates") || status=$?
 [ "$status" -eq 1 ] || block "$unclear"
 
-jq -cn --arg reason "This would $operations; Git can undo it. Agent: before calling it again, state the intent, why it is needed and what you checked. Person: allow it only if that is what you want." \
+# The reason names what the commands above do, so no other such work may hide on
+# the line. A heredoc, or text handed to a shell, is not read as commands. A
+# recursive rm or a find -delete left by now sits in a text or a comment. And
+# every `git` or `gh` in the command must start a command the guard read: one in
+# a quoted text, a comment or after another word refuses the ask.
+unread="'$command' is refused: it deletes or changes something Git can undo, but it also holds a heredoc or a redirection, runs text in a shell or a variable, or names git, gh, rm -r or find -delete where the guard reads no command. Run that Git command on its own line, or ask the user to run it."
+flat=$(printf '%s\n' "$command" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' \
+  | tr -d "\"'\\\\") || block "cannot read the command; refusing it."
+words=$(printf '%s\n' "$flat" | tr '[:space:];|&()<>{}`$=,[]' '[\n*]') \
+  || block "cannot read the command; refusing it."
+absent() { # <grep arguments> <text>: refuses unless nothing matches
+  local status=0
+  grep -q "${@:1:$#-1}" < <(printf '%s\n' "${!#}") || status=$?
+  [ "$status" -eq 1 ] || block "$unread"
+}
+absent -F -e '<<' "$flat"
+absent -e '[<>]' "$segments"
+# A command named by a variable or a substitution could be any command.
+absent -E -e '^[[:space:]{!]*((then|else|do)[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(\$|-x)' "$segments"
+absent -E -e '^([^:]*/)?(bash|sh|zsh|dash|ksh|csh|tcsh|fish|eval|source|ssh|su|xargs)$' "$words"
+absent -E -e '^[[:space:]{!]*((then|else|do)[[:space:]]+)?\.[[:space:]]' "$segments"
+absent -E -e '(^|[^[:alnum:]_.-])rm[[:space:]]+(-[[:alnum:]]*[rR]|--recursive)' -e '[[:space:]]-delete([^[:alnum:]_-]|$)' "$flat"
+mentions=$(grep -Ec '^([^:]*/)?(git|gh)$' < <(printf '%s\n' "$words")) || block "$unread"
+starts=$(grep -Ec '^[[:space:]]*([^[:space:]:]*/)?(git|gh)([[:space:]]|$)' < <(printf '%s\n' "$segments")) || block "$unread"
+[ "$mentions" -eq "$starts" ] || block "$unread"
+
+jq -cn --arg reason "This would $operations. Only these were judged, so read the rest of the line. Agent: before calling it again, state the intent, why it is needed and what you checked. Person: allow it only if that is what you want." \
   '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$reason}}' \
   || block "$refusal"

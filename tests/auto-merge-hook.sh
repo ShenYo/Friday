@@ -462,6 +462,68 @@ delete a local branch|git status && git branch -d x
 CASES
 asked 'git branch -d x 2>&1 | tail -1' 'delete a local branch'
 asked 'git tag -d v1 2>/dev/null; echo ok' 'delete a local tag'
+asked 'git branch -d x &>/dev/null' 'delete a local branch'
+asked 'git branch -d x >/dev/null 2>&1' 'delete a local branch'
+asked 'git branch -d -- x' 'delete a local branch'
+asked 'git tag -d -- v1' 'delete a local tag'
+asked 'git worktree remove -- w' 'ignored files go too'
+asked 'git remote remove origin' 'note it first'
+asked 'git remote set-url --push origin u' 'note it first'
+asked 'git branch -d -r -q o/x' 'delete a local branch'
+asked 'git remote remove origin &>/dev/null' 'remove a remote'
+asked 'git branch -D x 2>&-' 'delete a local branch'
+asked 'git add . && git branch -d x' 'delete a local branch'
+asked 'gh pr view 1 && git branch -d x' 'delete a local branch'
+asked 'git rm --dry-run --ignore-unmatch -q -n a' 'remove tracked files'
+asked 'git --no-pager branch -d x' 'delete a local branch'
+asked 'git remote -v rm origin' 'remove a remote'
+asked 'git branch -d x; git status | cat' 'delete a local branch'
+asked 'git remote -v remove origin' 'remove a remote'
+asked 'git branch -d x; git remote -v remove y' 'delete a local branch, remove a remote'
+for mode in acceptEdits auto; do
+  judged 'git branch -d x' "$claude_hook" "$mode"
+  if [ "$code" -eq 0 ] && [[ $out == *'"permissionDecision":"ask"'* ]]; then
+    echo "ok: asked in $mode"
+  else
+    echo "FAIL: not asked in $mode (exit $code): $out"
+    failures=$((failures + 1))
+  fi
+done
+set +e
+out=$(printf '%s' '{"hook_event_name":"Other","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"git branch -d x"}}' \
+  | "$claude_hook" 2>/dev/null)
+code=$?
+set -e
+if [ "$code" -eq 2 ] && [ -z "$out" ]; then
+  echo "ok: refused for another hook event"
+else
+  echo "FAIL: another hook event is not refused (exit $code): $out"
+  failures=$((failures + 1))
+fi
+
+# A redirection with `&` hides nothing, and an ask never covers Git work it does
+# not name: in a heredoc, in text a shell runs, or anywhere else.
+for command in \
+  'git &>/dev/null worktree remove --force w' 'git &>log branch -D x' 'git &>log tag -d v1' \
+  'git >&log branch -D x' 'git &>>log branch -D x' 'git &>/dev/null branch -d x' \
+  'git &>/dev/null remote remove origin' 'git 2>&- branch -D x' 'git worktree > log remove w; git branch -d x' \
+  'git branch -d x; rm >&log -rf y' 'git branch -d x; gh >|log pr merge 1' 'git branch -d x; gh api -X &>/dev/null DELETE r' \
+  'git branch -d x; "$v" reset --hard' 'git branch -d x; A=1 $v push -f' $'git branch -d x\ncat <<EOF\nhello\nEOF' \
+  $'git branch -d x\nbash <<\'EOF\'\ngit worktree remove --force w\nEOF' \
+  $'git branch -d x\nssh h <<EOF\ngit worktree remove --force w\nEOF' \
+  $'git branch -d x\ncat <<EOF\ngit worktree remove --force w\nEOF' \
+  'git branch -d x; bash -c "git worktree remove --force w"' \
+  $'git branch -d x; sh -c "\ngit worktree remove --force w\n"' \
+  'git branch -d x; eval "git worktree remove --force w"' \
+  'git branch -d x; ssh h "git worktree remove --force w"' \
+  'git branch -d x; python3 -c "import os; os.system(\"git worktree remove --force w\")"' \
+  'git branch -d x; echo cm0= | base64 -d | sh' 'git branch -d x; . ./f' 'git branch -d x; g=git; $g push -f' \
+  'git branch -d x <<< y' 'git branch -d x$y' 'git rm a; echo "git rm -f b"' \
+  'git branch -d x; { . ./f; }' 'git branch -d x; echo "rm -rf y"' 'git branch -d x; echo "find . -delete"' \
+  'git branch -d x; python3 -c "f(\"gh repo delete o/r\")"' 'git branch -d x # gh pr merge 1'; do
+  refused "$command"
+  refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
+done
 for mode in bypassPermissions plan dontAsk unknown; do
   refused 'git branch -d x' "$claude_hook" "$mode"
 done

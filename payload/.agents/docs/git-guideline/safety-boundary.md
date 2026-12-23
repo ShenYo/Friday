@@ -242,10 +242,12 @@ target and command, then ask the user to run it directly.
 
 In Claude Code, the guard turns these into a permission prompt, so the person
 decides there: `git branch -d|-D`, `git tag -d`, `git worktree remove` and
-`git rm` without `-f`/`--force`, and `git remote set-url|remove|rm`, each
+`git rm` without `-f`/`--force` and without `-r`, and `git remote set-url|remove|rm`, each
 written plainly, in the `default`, `acceptEdits` or `auto` permission mode.
 Before calling one, the agent states the intent, why it is needed and what it
-checked. Everywhere else, Codex and `agy` included, the person runs it.
+checked; before `git worktree remove`, it lists the worktree's ignored files
+(`git -C <worktree> status --short --ignored`), which go with it and which Git
+cannot restore. Everywhere else, Codex and `agy` included, the person runs it.
 
 Deleting a merged branch is routine housekeeping and still sits here, because
 an agent cannot reliably tell a merged branch from one that only looks merged,

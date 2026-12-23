@@ -668,6 +668,47 @@ a "sets core.hooksPath" '[ "$(hp)" = .agents/githooks ] && says "CREATED  core.h
 a "created only that" 'says "created 1,"'
 end
 
+# ---------------------------------------------------------------------------
+# About 140 KB of names, more than a pipe holds, so a search that stops at its
+# first match through a pipe leaves the writer with a closed one (#144). `says`
+# is such a search, so this case counts with a here-string.
+begin "lists of Skill names longer than a pipe holds are still searched whole"
+new_consumer
+pad=$(printf '%0230d' 0)
+i=0
+while [ "$i" -lt 600 ]; do mkskill "s$i-$pad"; i=$((i + 1)); done
+mkskill aa-first twice
+mkskill zz-last twice
+run
+a "reaches the summary" '[ "$(grep -c "^created " <<< "$out")" -eq 1 ]'
+a "calls no linked Skill stale" '[ "$(grep -c "matches no Skill" <<< "$out")" -eq 0 ]'
+a "reports the name declared twice once" '[ "$(grep -c "declared by more than one Skill" <<< "$out")" -eq 1 ]'
+end
+
+# ---------------------------------------------------------------------------
+# The two lists are matched whole line by line. `git-commit` is linked first, so
+# each name added here sorts after it and is a part of it, or a glob for it.
+begin "a name that is a prefix, a suffix or a glob of an earlier one is linked"
+new_consumer
+mkskill zz-prefix git
+mkskill zz-suffix commit
+mkskill zz-glob 'git-*'
+run
+a "exits 0" '[ "$rc" -eq 0 ]'
+a "links the prefix" '[ "$(readlink "$consumer/.claude/skills/git")" = ../../.agents/skills/zz-prefix ]'
+a "links the suffix" '[ "$(readlink "$consumer/.claude/skills/commit")" = ../../.agents/skills/zz-suffix ]'
+a "links the glob name" '[ "$(readlink "$consumer/.claude/skills/git-*")" = ../../.agents/skills/zz-glob ]'
+end
+
+begin "an entry that is a prefix, a suffix or a glob of a Skill name is stale"
+new_consumer
+mkdir -p "$consumer/.claude/skills/git" "$consumer/.claude/skills/commit" "$consumer/.claude/skills/git-*"
+run
+a "reports the prefix" 'says "STALE    .claude/skills/git (matches no Skill"'
+a "reports the suffix" 'says "STALE    .claude/skills/commit (matches no Skill"'
+a "reports the glob name" 'says "STALE    .claude/skills/git-* (matches no Skill"'
+end
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

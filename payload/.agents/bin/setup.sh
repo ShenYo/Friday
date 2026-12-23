@@ -268,6 +268,9 @@ if [ -d .agents/skills ]; then
   done < <(find -H .agents/skills -mindepth 1 -maxdepth 2 -type l | sort)
 fi
 
+# Both lists hold one name a line. They are searched in the shell: a pipe into
+# `grep -q` can report no match under pipefail, when grep exits before the
+# writer has finished.
 names=''
 seen=''
 while IFS="$tab" read -r rel name; do
@@ -275,7 +278,7 @@ while IFS="$tab" read -r rel name; do
   case $name in
     */*|.|..) conflict ".agents/skills/$rel" "its name '$name' is not usable as a link name"; continue ;;
   esac
-  if printf '%s' "$seen" | grep -Fxq -- "$name"; then continue; fi
+  case $'\n'"$seen" in *$'\n'"$name"$'\n'*) continue ;; esac
   seen="$seen$name
 "
   # The name goes in through the environment: awk -v would read a backslash in
@@ -300,7 +303,7 @@ if [ -d .claude/skills ] && [ ! -L .claude/skills ]; then
   for entry in .claude/skills/*; do
     [ -L "$entry" ] || [ -e "$entry" ] || continue
     name=${entry##*/}
-    if printf '%s' "$names" | grep -Fxq -- "$name"; then continue; fi
+    case $'\n'"$names" in *$'\n'"$name"$'\n'*) continue ;; esac
     if [ -L "$entry" ] && [ ! -e "$entry" ]; then
       stale "$entry" "dangling link to $(readlink "$entry")"
     else

@@ -265,14 +265,15 @@ done
 # continued lines joined, an escaped character made plain, and each expansion or
 # substitution turned into the flag `-x`. It can only add a refusal; everything
 # above has already matched the command as written. Each round replaces the
-# innermost level, and the copy is checked after each. A quoted word without a
-# space that holds an expansion, such as "-R$repo", becomes the flag too.
+# innermost level, and the copy is checked after each, twice: as it is, and with
+# each quoted word that starts with a dash and has no space, such as "-R$repo" or
+# "$a$b", read as a flag. Other quoted words stay: they may name what is refused.
 normalise() {
   awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' \
     | sed -E \
       -e 's/\\([A-Za-z0-9])/\1/g' -e 's/\\./x/g' \
       -e 's/\$\{[^{}]*\}/-x/g' -e 's/\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!$-])/-x/g' \
-      -e 's/`[^`]*`/-x/g' -e 's/\$\([^()`]*\)/-x/g' -e 's/"[^"[:space:]]*-x[^"[:space:]]*"/-x/g'
+      -e 's/`[^`]*`/-x/g' -e 's/\$\([^()`]*\)/-x/g' -e 's/"-x"/-x/g'
 }
 rewritable='[\\$`]'
 if [[ $command =~ gh && $command =~ $rewritable ]]; then
@@ -285,7 +286,10 @@ if [[ $command =~ gh && $command =~ $rewritable ]]; then
     [ "$next" != "$copy" ] || break
     copy=$next
     check_gh_raw "$copy"
-    copy_scan=$(printf '%s' "$copy" | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g') \
+    flags_copy=$(printf '%s' "$copy" | sed -e 's/"-[^"[:space:]]*"/-x/g') \
+      || block "cannot read the command; refusing it."
+    check_gh_raw "$flags_copy"
+    copy_scan=$(printf '%s' "$flags_copy" | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g') \
       || block "cannot read the command; refusing it."
     for pattern in "${gh_patterns[@]}"; do
       if grep -Eq "$pattern" < <(printf '%s\n' "$copy_scan"); then

@@ -358,8 +358,9 @@ not assume a rule has machinery behind it because it appears in a table above.
   that holds parentheses of its own (`$(jq 'length(.)')`), spans lines or nests
   more than three deep, a process substitution as a value (`gh -F <(cat x) …`),
   a redirection between the words (`gh -R o/r 2>/dev/null pr merge 12`), a
-  quoted value that spans lines, a variable or substitution standing for the
-  subcommand words themselves, and a quoted word of a command, as in
+  quoted value that spans lines, a quoted word that holds both an expansion and
+  a space (`gh "$A $B" pr merge 12`), a variable or substitution standing for
+  the subcommand words themselves, and a quoted word of a command, as in
   `gh pr "merge" 12` or `gh "-Ro/r" pr merge 12`.
 - **Whether a commit actually covers one task.** A vague summary is refused
   because a lumped commit cannot be given a specific one, but a

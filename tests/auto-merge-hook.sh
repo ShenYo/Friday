@@ -201,6 +201,15 @@ for bad in \
   'gh "$A$B" pr merge 12' \
   'gh "-R$R" pr merge 12' \
   'gh "--repo=$R" pr merge 12' \
+  '"gh" "-R$R" pr merge 12' \
+  '"$(brew --prefix)/bin/gh" pr merge 12' \
+  $'gh api \\\n  -X PUT "repos/$R/pulls/$n/merge"' \
+  $'gh api \\\n  --method PUT "repos/${R}/pulls/${n}/merge"' \
+  'gh -H $(cat h) api "repos/$R/pulls/$n/merge" -X PUT' \
+  'gh $FLAGS api "repos/$R/pulls/$n/merge" -X PUT' \
+  'gh "-H$h" api "repos/$R/pulls/$n/merge" -X PUT' \
+  $'gh api graphql \\\n  -f query="mutation{mergePullRequest(input:{pullRequestId:$id})}"' \
+  'gh $F api graphql -f query="mutation{enablePullRequestAutoMerge(input:{pullRequestId:$id})}"' \
   'gh $1 pr merge 12' \
   'gh p\r merge 12' \
   $'gh -R o/r \\\npr merge 12' \
@@ -223,6 +232,7 @@ done
 for allowed in \
   'gh -R $(cat repo) pr view 12' \
   'gh $FLAGS pr list' \
+  'gh -H $(cat h) api "repos/$R/pulls/12/comments"' \
   'gh pr view "$n" --json state' \
   $'gh -R o/r \\\npr view 12' \
   'gh release view deleted-notes' \
@@ -267,8 +277,10 @@ break_hook "s/^    | sed -E /    | false /"
 expect "a failing sed in the copy blocks" 2 "cannot read the command" 'gh pr view $n' "$broken"
 break_hook "s/^  | sed -e /  | false /"
 expect "a failing sed on the command blocks" 2 "cannot read the command" 'gh pr view 12' "$broken"
-break_hook 's/"$copy" | sed -e /"$copy" | false /'
-expect "a failing sed on the copy's quotes blocks" 2 "cannot read the command" 'gh pr view $n' "$broken"
+for text in copy flags_copy; do
+  break_hook "s/\"\$$text\" | sed -e /\"\$$text\" | false /"
+  expect "a failing sed on the $text blocks" 2 "cannot read the command" 'gh pr view $n' "$broken"
+done
 for missing in sed awk; do
   mkdir "$work/no-$missing"
   for tool in cat jq grep sed awk; do

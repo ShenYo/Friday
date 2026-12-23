@@ -314,7 +314,13 @@ configured launchers against allow and block payloads.
 object ids Git is about to send, so it decides from what a push *does* rather
 than how it was written. Deleting a ref, rewriting history, and pushing to the
 default branch are refused identically whether they were spelled `--force`,
-`-f`, `+refspec`, `--mirror`, `--delete` or `:ref`. The default branch is
+`-f`, `+refspec`, `--mirror`, `--delete` or `:ref`. One exception is for a
+person: in their own terminal, the hook asks for the name of the remote branch
+or tag to delete, and deletes it once they type it. It never asks when an agent
+CLI's variable, such as `CLAUDECODE` or `CODEX_THREAD_ID`, is set (so a command
+typed inside an agent session is refused), when there is no terminal, or for the
+default branch. An agent that hid those variables and faked a terminal would
+pass, so the prohibition above still binds. The default branch is
 resolved from the local remote HEAD; when that reference is missing, malformed,
 or locally dangling, the hook refuses every push until it can resolve the
 checkpoint.

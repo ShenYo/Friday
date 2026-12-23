@@ -230,7 +230,8 @@ clone runs again.
 credentials, [`commit-msg`](../payload/.agents/githooks/commit-msg) enforces the
 message contract, and [`pre-push`](../payload/.agents/githooks/pre-push) decides
 from the refs Git is about to send, so a deletion, a history rewrite or a push
-to the default branch is refused however the command was spelled. The first
+to the default branch is refused however the command was spelled. A person can
+still delete a remote branch or tag by typing its name in a terminal. The first
 push to a remote with no refs at all is allowed: there is no default branch to
 protect, nothing to delete and no history to rewrite, and refusing it made
 creating a repository impossible without bypassing the hook. They are

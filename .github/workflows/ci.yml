@@ -39,6 +39,7 @@ jobs:
           - install-release
           - install-smoke
           - pre-commit
+          - pre-push
           - readme-parity
           - ruleset
           - secret-scan

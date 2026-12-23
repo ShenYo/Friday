@@ -371,23 +371,29 @@ not assume a rule has machinery behind it because it appears in a table above.
   that names `enablePullRequestAutoMerge`, `mergePullRequest` or a
   `pulls/<n>/merge` path is refused, `$n` and `${n}` spellings included. Still
   passing: `eval`, `bash -c`, a command name or path built from a variable,
-  `gh api graphql -F query=@file`, `--input`, `-f query="$Q"`, `gh alias`, a
-  `;`, `|` or `&` inside a quoted argument before the name or path (the match
-  stops there so that a chained read-only command is not refused), and
+  `gh api graphql -F query=@file`, `--input`, `-f query="$Q"`, a query built by
+  `"$(cat <<'E' … )"`, `gh alias`, and
   the other REST routes to a blocked operation (deleting through
   `gh api -X delete`, or changing branch protection, collaborators or
   visibility through their endpoints). Against these, the control that holds is
   the server-side ruleset, which requires the owner's approval of the last push
   ([above](#the-server-side-ruleset)).
-- **`gh` flags the guard cannot read through.** An escaped or unbalanced quote
-  inside a flag value (`gh -t "it's" pr merge 12 -b "don't"`), a substitution
-  that holds parentheses of its own (`$(jq 'length(.)')`), spans lines or nests
-  more than three deep, a process substitution as a value (`gh -F <(cat x) …`),
-  a redirection between the words (`gh -R o/r 2>/dev/null pr merge 12`), a
-  quoted value that spans lines, a quoted word that holds both an expansion and
-  a space (`gh "$A $B" pr merge 12`), a variable or substitution standing for
-  the subcommand words themselves, and a quoted word of a command, as in
-  `gh pr "merge" 12` or `gh "-Ro/r" pr merge 12`.
+- **Words the guard cannot read.** A variable, brace expansion or ANSI-C escape
+  that stands for a word (`git $SUB --hard`, `git re{set,} --hard`,
+  `$'--\x68ard'`); a variable or substitution standing for the subcommand
+  words of `gh`; a redirection between the words
+  (`git reset >log --hard`, `gh -R o/r 2>/dev/null pr merge 12`); a quoted
+  value of a `gh` flag that holds both an expansion and a space
+  (`gh "$A $B" pr merge 12`).
+- **A command handed over as text.** `bash -c "…"`, `eval "…"`, `ssh host "…"`,
+  and a heredoc fed to a shell (`bash <<EOF`, `cat <<EOF | bash`), where the
+  line is wrapped or quoted again (`(git reset --hard)` in the body).
+- **What follows some constructs may go unread.** A `case` inside a quoted
+  `$(…)` (`"$(case a in a) git reset --hard;; esac)"`), a heredoc inside the
+  `$(…)` of another heredoc's body, `$((cat <<'E' … ) | cat)`, `$[1<<2]` and a
+  `${…}` inside another before a quote (`"${x:-${y#a}it's}"`) can lose the
+  guard its place, so that a wrapped or quoted command inside or after them
+  passes.
 - **Whether a commit actually covers one task.** A vague summary is refused
   because a lumped commit cannot be given a specific one, but a
   specific-sounding summary on a mixed commit passes.

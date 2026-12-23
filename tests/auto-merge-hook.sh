@@ -251,7 +251,9 @@ for bad in \
   'gh -R $(cat repo) -t \中 pr merge 12' \
   'gh -t \中 pr merge 12' \
   '"gh" -t \中 pr merge 12' \
-  'gh -t \中 api -X PUT repos/o/r/pulls/12/merge'; do
+  'gh -t \中 api -X PUT repos/o/r/pulls/12/merge' \
+  'echo \中; git "reset" --hard' \
+  'git "reset" --hard $'\''\中'\'; do
   expect "blocked in a UTF-8 locale: $bad" 2 "BLOCKED" "$bad"
 done
 for allowed in \
@@ -261,6 +263,146 @@ for allowed in \
   expect "allowed in a UTF-8 locale: $allowed" 0 "" "$allowed"
 done
 unset LC_ALL
+
+# The rules also read a copy of the command in which each command stands on its
+# own line at any depth and a quoted word is plain.
+wrappers=('(%s)' '$(%s)' 'echo "$(%s)"' 'x=$(%s)' 'echo `%s`' 'cat <(%s)' '(cd a && %s)' '( (%s) )'
+  '$(echo $(%s))' 'echo "$(echo `%s`)"' 'case $x in a) (%s);; esac' $'cat <<EOF\n$(%s)\nEOF'
+  $'cat <<\'E\'\nit\'s\nE\n(%s)' $'# don\'t\n(%s)')
+n=0
+for refused in 'git push --force o x' 'git reset --hard' 'git clean' 'git branch -D x' 'git tag -d v1' \
+  'git push o --delete x' 'git push o :x' 'git stash drop' 'git worktree remove x' 'git remote remove o' \
+  'find . -delete' 'git commit --no-verify' 'git commit -n' 'git push --no-verify' 'rm -r' 'rm -rf x' \
+  'gh repo delete o/r' 'gh release delete v1' 'gh api -X DELETE r' 'gh -X DELETE api r' \
+  'gh api -iXDELETE r' 'gh pr merge 12' 'gh pr close 12' 'gh pr reopen 12' 'gh pr ready 12 --auto' \
+  'gh --auto pr ready' 'gh api -X PUT repos/o/r/pulls/12/merge' 'gh -f q=mergePullRequest api graphql' \
+  'git -c core.hooksPath=/x commit' 'git config core.hooksPath /x' 'GIT_CONFIG_KEY_0=core.hooksPath git x' \
+  'gh $FLAGS pr merge 12'; do
+  # Two wrappers a rule, moving along, so that each wrapper meets several rules.
+  for k in 0 7; do
+    # shellcheck disable=SC2059
+    printf -v wrapped "${wrappers[(n + k) % ${#wrappers[@]}]}" "$refused"
+    expect "blocked wrapped: $wrapped" 2 "BLOCKED" "$wrapped"
+  done
+  n=$((n + 1))
+done
+for bad in \
+  'git "reset" --hard' 'git reset "--hard"' "git \$'reset' --hard" "g\"i\"t reset --h'ar'd" \
+  $'git reset \\\n--hard' 'git reset --hard>log' 'git "push" --force' 'git push "--force"' 'git push "-f"' \
+  'git "clean"' 'git branch "-D" x' 'git "tag" -d v1' 'git push o "--delete" x' 'git push o ":x"' \
+  'git "stash" drop' 'git worktree "remove" x' 'git remote "remove" o' 'find . "-delete"' \
+  'git commit "--no-verify"' 'git commit "-n"' 'git push "--no-verify"' 'rm "-r" x' '"rm" -rf x' \
+  'gh pr "merge" 12' 'gh "pr" merge 12' '"gh" repo delete o/r' 'gh release "delete" v1' \
+  'gh pr "close" 12' 'gh pr "reopen" 12' 'gh pr ready 12 "--auto"' 'gh api -X "DELETE" repos/o/r' \
+  'gh "api" -X DELETE r' 'gh api -iXDELETE repos/o/r' \
+  'gh "-Ro/r" pr merge 12' 'gh -t "it'"'"'s" pr merge 12 -b "don'"'"'t"' "gh -R \$(jq 'length(.)' f) pr merge 12" \
+  'gh -F <(cat x) pr merge 12' 'gh api -q "a;b" repos/o/r/pulls/1/merge' $'gh -t "a\nb" pr merge 12' \
+  'x=$(( $(git reset --hard) ))' 'a=($(git reset --hard))' 'echo $((1<<2)); (git reset --hard)' \
+  $'cat <<E\nE\n(git reset --hard)' $'x=$(cat <<E\nE)\n(git reset --hard)' $'cat <<-E\n\tx\n\tE\n(git reset --hard)' \
+  'cat <<<x; (git reset --hard)' 'echo $# ${#x} a#b; (git reset --hard)'; do
+  expect "blocked behind quotes or nesting: $bad" 2 "BLOCKED" "$bad"
+done
+for allowed in \
+  '(git status)' 'echo $(git status)' '(cd sub && git push origin x)' \
+  'git commit -m "fix: refuse (git reset --hard) here"' "git commit -m 'fix: refuse (git reset --hard) here'" \
+  'git commit -m "x; git reset --hard y"' 'grep -n "gh pr merge" file' 'echo "(gh pr merge 12)"' \
+  'echo "x; gh pr merge 12 "' "awk '{print \$(NF)}' f" 'x=$((a - b)); git log' 'case $x in a) git status;; esac' \
+  'a=(git status)' 'a=(git reset --hard)' 'f() { git status; }' 'ls # then git "clean" now' \
+  $'cat <<EOF\ngit "clean" now\nEOF' $'gh pr create --title t --body "$(cat <<\'EOF\'\nIt refuses `git reset --hard`, (gh pr merge 12) and `git clean`; don\'t.\nEOF\n)"' \
+  $'git commit -F - <<\'EOF\'\nfix: x\n\n(git reset --hard)\nEOF' 'gh pr view 12 --json "state"'; do
+  expect "allowed as text or grouping: $allowed" 0 "" "$allowed"
+done
+# The copy reads bytes, so non-ASCII text and an unbalanced quote end in 0 or 2.
+expect "non-ascii beside a quoted word" 2 "BLOCKED" 'echo "中 文" \中; git "reset" --hard'
+for allowed in 'echo "git' 'echo git (' 'echo git ))' 'echo git `' 'echo git $(' 'cat <<git' 'echo git \'; do
+  expect "unbalanced is judged: $allowed" 0 "" "$allowed"
+done
+
+# The copy shows quoted words plain, so a git rule takes its word only as the
+# subcommand: these read history and change nothing.
+for allowed in \
+  'git show "$commit" -n 1' 'git log "$last_commit..HEAD" -n 20' 'git log --grep="commit" -n 5' \
+  'git log --author="commit-bot" -n 10' 'git log "origin/feat/commit-guard" -n 1' \
+  'git show "HEAD:.githooks/pre-push" -d' 'git commit -m "clean"' 'git log --grep "clean"' 'git grep "clean"' \
+  'git add "clean"' 'git log "my-branch" -d' 'git log "old-tag" -d' 'git push origin "wip-f"'; do
+  expect "allowed as an argument: $allowed" 0 "" "$allowed"
+done
+for bad in \
+  'git "-C" . "reset" --hard' 'git -c "a=b c" "push" -f' 'git -C "$d" "reset" --hard' '(git $FLAGS reset --hard)' \
+  'git -C "$(pwd)" push "-f"' 'git --git-dir "$d" "clean" -fd' '(git 2>/dev/null reset --hard)' \
+  'git "-c" core.hooksPath=x commit' 'git "config" core.hooksPath x'; do
+  expect "blocked as the subcommand: $bad" 2 "BLOCKED" "$bad"
+done
+
+# A name the gh api rules refuse counts inside quoted text too, on the line of
+# the call and nowhere else.
+for bad in \
+  'gh api graphql -f title="a & b" -f query='\''mutation { mergePullRequest(input: {}) { x } }'\' \
+  $'gh api graphql -f query=\'mutation($id: ID!) {\n  enablePullRequestAutoMerge(input: {pullRequestId: $id}) { x }\n}\'' \
+  $'gh api graphql -f query="mutation {\n  mergePullRequest(input: {}) { x }\n}"' \
+  'gh api -f note="a; b" "repos/o/r/pulls/1/merge?x=a b"'; do
+  expect "blocked in quoted text: $bad" 2 "gh api is never allowed" "$bad"
+done
+for allowed in \
+  'git commit -m "docs: a; mergePullRequest and enablePullRequestAutoMerge"' \
+  'gh pr create --title t --body "a; mergePullRequest, repos/o/r/pulls/1/merge"' \
+  'gh api repos/o/r -f body="a; see pulls/1/merged"'; do
+  expect "allowed to name: $allowed" 0 "" "$allowed"
+done
+
+# Each of these keeps the walk's place, so what follows is still read.
+reset='(git reset --hard)'
+for bad in \
+  $'x=`cat <<\'E\'\nit\'s\nE`; ' 'echo ${line%% #*}; ' 'echo ${x:-(}; ' 'echo "$(echo ${x%(*})"; ' \
+  'echo "${v%%'\''"'\''*}"; ' 'echo "${v#'\''"'\''}"; ' 'echo "${v//'\''"'\''/}"; ' 'echo "${x:-"a b"}"; ' 'echo $${; ' 'echo $(date)#tag; ' \
+  'echo `date`#tag; ' 'echo <(ls)#tag; ' 'echo $((1))#tag; ' 'echo $(( #x )); ' $'echo a \\\n# it\'s\n' $'echo $\'a\\\'b\'; ' \
+  $'echo $(( (1)<<2 ))\n' $'((x<<=2))\n' $'x=$((1<<2))\n' $'cat <<<x\n' $'cat <<\\E\nit\'s\nE\n' \
+  $'cat << E\nit\'s\nE\n' $'cat <<A <<B\nit\'s\nA\nit\'s\nB\n'; do
+  expect "blocked after: $bad" 2 "BLOCKED" "$bad$reset"
+done
+for bad in \
+  'git $"reset" --hard' 'x=`echo \`git reset --hard\``' $'gi\\\nt reset --hard' 'x=$(git "reset" --hard' \
+  'git "reset" --hard $(x' 'echo "${x:-it'\''s}"; (git reset --hard)' $'cat <<-\'\'\nit\'s\n\t\n(git reset --hard)' \
+  'export GIT_CONFIG_KEY_0=core."hooks"Path' '(gh -iXDELETE api r)' 'rm a; rm -r b' \
+  'rm -f a && git rm -r --cached b' 'git commit -m "$(date)" -n'; do
+  expect "blocked in the copy: $bad" 2 "BLOCKED" "$bad"
+done
+for allowed in \
+  "(ls)#$reset" $'cat <<E\nE)\n(git reset --hard)\nE' 'rm -- -r' 'git commit -m "$(date)n"' \
+  'rm -f "$(basename x)rc"' 'echo "${x:-"(git reset --hard)"}"' 'echo "${x:-it'\''s}"; git status' 'echo ${#x} # (git reset --hard)' \
+  'grep "\rm" -r .' '"\git" commit -n'; do
+  expect "allowed: $allowed" 0 "" "$allowed"
+done
+
+# A long heredoc delimiter is refused: reading one takes quadratic time.
+printf -v long '%01000d' 0
+expect "a delimiter of 1000 bytes is read" 0 "" $'echo git <<"'"$long"$'"\nx\n'"$long"
+expect "a delimiter over 1000 bytes is refused" 2 "cannot split the command" $'echo git <<"'"${long}0"$'"\nx'
+
+# Stripping a quote inside ${...} keeps the walk's place.
+for strip in 'v="${v//\'\''/}"' 'v="${v//[\'\''\"]/}"' 'v="${v%\'\''}"' '"${v//$'\''\'\'''\''/ }"' \
+  '"${a[0]#'\''"'\''}"' '"${a[$i]#'\''"'\''}"'; do
+  for bad in "$reset" 'git "reset" --hard'; do
+    expect "blocked after: $strip then $bad" 2 "BLOCKED" "$strip"$'\n'"$bad"
+  done
+done
+
+# A global option that holds a blank does not hide the subcommand.
+for option in '-C /a\ b' '"--git-dir=/a b/.git"' '"$A $B"'; do
+  for bad in "(git $option reset --hard)" "git $option \"reset\" --hard"; do
+    expect "blocked past a global option: $bad" 2 "BLOCKED" "$bad"
+  done
+  for allowed in "git $option status" "(git $option log -n 1)" "git $option show \"\$commit\" -n 1"; do
+    expect "allowed past a global option: $allowed" 0 "" "$allowed"
+  done
+done
+expect "a -c after clone is read" 2 "BLOCKED" 'git clone "-c" core.hooksPath=/x u'
+
+# Nested "${x%" takes quadratic time, so the depth has a limit.
+deep='' n=0
+while [ "$n" -lt 50 ]; do deep+='${x%"'; n=$((n + 1)); done
+expect "50 nested quotes are read" 0 "" "git x \"$deep"
+expect "200 nested quotes are refused" 2 "cannot split the command" "git x \"$deep$deep$deep$deep"
 
 # A tool that fails or is missing refuses the call; any other error status would
 # let the command run.
@@ -281,9 +423,15 @@ for text in copy flags_copy; do
   break_hook "s/\"\$$text\" | sed -e /\"\$$text\" | false /"
   expect "a failing sed on the $text blocks" 2 "cannot read the command" 'gh pr view $n' "$broken"
 done
-for missing in sed awk; do
+break_hook 's/^  | awk "\$split_program") /  | false) /'
+expect "a failing walk blocks" 2 "cannot split the command" 'git status' "$broken"
+break_hook 's/^bare=.*/bare=$(false) \\/'
+expect "a failing tr blocks" 2 "cannot read the command" 'git status' "$broken"
+break_hook 's/^grep -Eq "\${split_args\[@\]}"/(exit 2)/'
+expect "a failing search of the copy blocks" 2 "cannot search the command" 'git status' "$broken"
+for missing in sed awk tr; do
   mkdir "$work/no-$missing"
-  for tool in cat jq grep sed awk; do
+  for tool in cat jq grep sed awk tr; do
     [ "$tool" = "$missing" ] || ln -s "$(command -v "$tool")" "$work/no-$missing/$tool"
   done
   break_hook "s|^PATH=.*|PATH=$work/no-$missing|"

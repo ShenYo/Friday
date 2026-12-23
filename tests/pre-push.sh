@@ -14,22 +14,28 @@ total=0
 fails=0
 
 # Run a command as a person would, on a terminal and with no agent variable set,
-# or with no terminal at all. A case that hangs is killed after 20 seconds.
+# or with no terminal at all. Each question gets the next of the answers, which
+# "|" separates; "^D" ends the input, after the text before it, and a question past the last gets Enter.
+# A case that hangs is killed after 20 seconds and fails, whatever it wanted.
 cat >"$root/as.py" <<'EOF'
 import os, pty, select, signal, subprocess, sys, time
 mode, answer, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
 agent = ("CLAUDE", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "AI_AGENT")
 env = {k: v for k, v in os.environ.items() if not k.startswith(agent)}
 if mode == "no-tty":
-    sys.exit(subprocess.run(cmd, env=env, start_new_session=True, timeout=20).returncode)
+    try:
+        sys.exit(subprocess.run(cmd, env=env, start_new_session=True, timeout=20).returncode)
+    except subprocess.TimeoutExpired:
+        sys.exit(124)
 pid, fd = pty.fork()
 if pid == 0:
     os.execvpe(cmd[0], cmd, env)
-seen, asked, end = b"", False, time.time() + 20
+answers = answer.split("|")
+seen, asked, end = b"", 0, time.time() + 20
 while True:
     if time.time() > end:
         os.kill(pid, signal.SIGKILL)
-        break
+        sys.exit(124)
     if not select.select([fd], [], [], 0.2)[0]:
         continue
     try:
@@ -39,9 +45,13 @@ while True:
     if not data:
         break
     seen += data
-    if not asked and b"to cancel: " in seen:
-        asked = True
-        os.write(fd, answer.encode() + b"\n")
+    if seen.count(b"to cancel: ") > asked:
+        reply = answers[asked] if asked < len(answers) else ""
+        asked += 1
+        if reply.endswith("^D"):
+            os.write(fd, reply[:-2].encode() + b"\x04\x04")
+        else:
+            os.write(fd, reply.encode() + b"\n")
 os.write(1, seen)
 status = os.waitpid(pid, 0)[1]
 sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
@@ -54,7 +64,8 @@ expect() { # <refused|accepted> <name> <command...>
   local want=$1 name=$2 got; shift 2
   total=$((total + 1))
   [ ! -f "$root/last.log" ] || mv "$root/last.log" "$root/previous.log"
-  if "$@" >"$root/last.log" 2>&1; then got=accepted; else got=refused; fi
+  "$@" >"$root/last.log" 2>&1
+  case $? in 0) got=accepted ;; 124) got="a timeout" ;; *) got=refused ;; esac
   if [ "$got" = "$want" ]; then
     echo "ok: $want: $name"
   else
@@ -85,6 +96,13 @@ expect accepted "... and it says so" grep -q "no terminal to confirm" "$root/pre
 expect refused "a deletion answered with Enter" on_tty "" "${push[@]}" :feat/c
 expect refused "a deletion answered with another name" on_tty feat/a "${push[@]}" :feat/c
 expect accepted "... and it was asked about" grep -q "was not confirmed" "$root/previous.log"
+for part in c feat eat/; do
+  expect refused "a deletion answered with only '$part'" on_tty "$part" "${push[@]}" :feat/c
+done
+expect refused "a deletion answered with the end of input" on_tty "^D" "${push[@]}" :feat/c
+expect refused "a deletion answered with the name but no Enter" on_tty "feat/c^D" "${push[@]}" :feat/c
+expect refused "two deletions with only the first confirmed" on_tty "feat/a|" "${push[@]}" :feat/a :feat/c
+expect accepted "... and the first is left too" remote_has refs/heads/feat/a
 expect accepted "every refused deletion left the branch" remote_has refs/heads/feat/c
 expect accepted "a person deleting a branch by typing its name" on_tty feat/c "${push[@]}" :feat/c
 expect accepted "... and it is gone" remote_lacks refs/heads/feat/c

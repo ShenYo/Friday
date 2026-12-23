@@ -194,6 +194,12 @@ git config diff.blind.command true
 echo '* diff=blind' > .gitattributes
 blinded driver "a diff driver command"
 
+# A line of content that looks like a file header is still content.
+new_repo plus
+printf '++ password = "%s%s"\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up
+git add settings
+expect "a staged secret on a line that starts with ++ is refused" 1 "settings"
+
 # commit-msg counts the changed lines to ask for a body. Under
 # diff.renames=copies a copied file must still count.
 hook=$root/payload/.agents/githooks/commit-msg

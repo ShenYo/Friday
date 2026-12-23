@@ -115,9 +115,12 @@ if [[ $command =~ $auto_merge_form ]]; then
       *) guard_path=$(dirname "$guard_path")/$guard_link ;;
     esac
   done
-  auto_merge_check=$(CDPATH= cd "$(dirname "$guard_path")/../bin" 2>/dev/null && pwd)/check-auto-merge
-  [ -x "$auto_merge_check" ] \
-    || block "'$command' is refused: .agents/bin/check-auto-merge is missing, so auto-merge cannot be checked. Leave the merge to a person."
+  # Without the `|| block`, a missing .agents/bin ends the hook with status 1
+  # under errexit, which lets the command run.
+  no_check="'$command' is refused: .agents/bin/check-auto-merge is missing, so auto-merge cannot be checked. Leave the merge to a person."
+  auto_merge_check=$(CDPATH= cd "$(dirname "$guard_path")/../bin" 2>/dev/null && pwd)/check-auto-merge \
+    || block "$no_check"
+  [ -x "$auto_merge_check" ] || block "$no_check"
   if auto_merge_reason=$("$auto_merge_check" "$merge_number" -R "$merge_repo" 2>&1 </dev/null); then
     exit 0
   fi

@@ -178,6 +178,10 @@ done
 
 rm -f "$stub"
 expect "a missing check script blocks the armed form" 2 "check-auto-merge is missing" "$armed"
+mkdir -p "$work/nobin/.agents/hooks"
+cp "$work/.agents/hooks/guard-collaborative-git.sh" "$work/nobin/.agents/hooks/"
+expect "a missing bin directory blocks the armed form" 2 "check-auto-merge is missing" "$armed" \
+  "$work/nobin/.agents/hooks/guard-collaborative-git.sh"
 
 if [ "$failures" -ne 0 ]; then echo "FAILED: $failures case(s)"; exit 1; fi
 echo "all auto-merge hook cases passed"

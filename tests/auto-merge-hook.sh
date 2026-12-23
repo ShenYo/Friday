@@ -176,6 +176,55 @@ for bad in \
   expect "a hooks path command that is not the plain read stays blocked: $bad" 2 "BLOCKED" "$bad"
 done
 
+# A value can be one word to the shell and several to the patterns, and a
+# variable can hold flags.
+for bad in \
+  'gh -R $(gh repo view --json nameWithOwner -q .nameWithOwner) pr merge 12' \
+  'gh -R `cat repo` pr merge 12' \
+  'gh pr -R $(cat repo) merge 12' \
+  'gh -R $(cat repo) pr close 12' \
+  'gh -R $(cat repo) pr reopen 12' \
+  'gh -R $(cat repo) repo delete o/r --yes' \
+  'gh -R $(cat repo) release delete v1' \
+  'gh -R $(cat repo) repo edit --auto' \
+  'gh -H $(cat h) api -X DELETE repos/o/r' \
+  'gh -H $(cat h) api repos/o/r/pulls/12/merge -X PUT' \
+  'gh -t my\ title pr merge 12' \
+  'gh -t "a \" b" pr merge 12' \
+  'gh -R $(cat $(pwd)/repo) pr merge 12' \
+  'gh -R $(cat $(echo $(pwd))) pr merge 12' \
+  'x=$( gh -R $(cat repo) pr merge 12 )' \
+  '"gh" -R $(cat repo) pr merge 12' \
+  'gh $FLAGS pr merge 12' \
+  'gh ${REPO:+-R $REPO} pr merge 12' \
+  'gh "${args[@]}" pr merge 12' \
+  $'gh -R o/r \\\npr merge 12' \
+  $'gh pr \\\nmerge 12' \
+  "gh --field 'query=mutation{mergePullRequest(input:{})}' api graphql" \
+  "gh --raw-field 'query=mutation{mergePullRequest(input:{})}' api graphql" \
+  "gh -F 'query=mutation{mergePullRequest(input:{})}' api graphql" \
+  'gh -q .x -X DELETE api repos/o/r' \
+  'gh -X DELETE -q .x api repos/o/r' \
+  'gh -R o/r --auto pr ready 12' \
+  'gh --auto -R o/r pr ready 12' \
+  'gh --auto repo edit' \
+  '"gh" -R o/r -t title pr merge 12' \
+  '"gh" -t "a title" pr merge 12' \
+  "\"gh\" -t 'a title' pr merge 12" \
+  'git log; git config core.hooksPath'; do
+  expect "blocked behind an expansion or flag: $bad" 2 "BLOCKED" "$bad"
+done
+# Smoke checks that the gh rules do not refuse more than they name.
+for allowed in \
+  'gh -R $(cat repo) pr view 12' \
+  'gh $FLAGS pr list' \
+  'gh pr view "$n" --json state' \
+  $'gh -R o/r \\\npr view 12' \
+  'gh release view deleted-notes' \
+  'gh -X DELETE apis'; do
+  expect "allowed with an expansion or a near word: $allowed" 0 "" "$allowed"
+done
+
 rm -f "$stub"
 expect "a missing check script blocks the armed form" 2 "check-auto-merge is missing" "$armed"
 mkdir -p "$work/nobin/.agents/hooks"

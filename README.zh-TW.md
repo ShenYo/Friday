@@ -15,7 +15,7 @@
   見[從 fork 發行 release](./ADOPTING.zh-TW.md#從-fork-發行-release)。
 - **支援範圍。** 以 macOS 與 Claude Code 為先。Codex 尚待處理。不支援 Linux 與 Windows
   （[#124](https://github.com/ShenYo/Friday/issues/124)）：PR 的 CI 在 ubuntu 上執行測試套件；merge 後，
-  以及 PR 改到 payload、`bin/` 或 `install.sh` 時，也會在 macOS 上執行。
+  以及 PR 改到 payload（Markdown 除外）、`bin/` 或 `install.sh` 時，也會在 macOS 上執行。
 - **先備條件。** Git、Bash 與 `jq`（`friday-propagate` 另需 `gh`，須已登入且對每個 consumer 有 push 權限，用來開 pull request；`agy` hook adapter 另需 `mktemp`、`perl` 與 `sleep`，任一必要工具缺漏時會拒絕所有 `agy` `run_command`）。macOS
   的測試用內建的 Bash 3.2 執行，ubuntu 的用 Bash 5。
 - **你可以依賴什麼。** release 的版本號是 `vMAJOR.MINOR.PATCH`，但這不是嚴格的 semantic versioning：任何改動 consumer

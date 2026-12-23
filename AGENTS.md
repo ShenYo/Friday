@@ -135,10 +135,12 @@ Each step ends on the condition that says it is done.
   requests here have been squash-merged since #71 (the last merge commit is
   #66's).
 - **Pull requests are tested on ubuntu.** One that changes `payload/` (Markdown
-  aside), `bin/` or `install.sh` also starts `tests (macos-latest)`, which
-  GitHub does not require: wait for it before arming auto-merge. If it failed or
-  got no runner, tell the owner, who decides whether to merge without it. For
-  another change macOS may treat differently, one to `tests/` included, run
+  aside), `bin/`, `install.sh` or `macos.yml` also starts
+  `tests (macos-latest)`, which GitHub does not require: wait for it before
+  arming auto-merge. If it failed, got no runner, or is still queued after an
+  hour, tell the owner, who decides whether to merge without it. Before
+  proposing a tag, check that the `macOS` run on that commit passed; report a
+  red one on `main` to the owner. For another change macOS may treat differently, one to `tests/` included, run
   `gh workflow run macos.yml -R ShenYo/Friday --ref <branch>`. A new suite in
   `tests/` also goes in the list in `ci.yml`.
 - **Auto-merge follows the shipped rule.** Here, as in every consumer, an

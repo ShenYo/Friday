@@ -19,7 +19,8 @@
 - **Support.** macOS and Claude Code first. Codex is pending. Linux and Windows
   are not supported ([#124](https://github.com/ShenYo/Friday/issues/124)): CI
   runs the test suites on ubuntu for pull requests, and on macOS after a merge
-  and for a pull request that changes the payload, `bin/` or `install.sh`.
+  and for a pull request that changes the payload
+  (Markdown aside), `bin/` or `install.sh`.
 - **Prerequisites.** Git, Bash and `jq` (`friday-propagate` also needs `gh`,
   authenticated, with push access to each consumer, to open pull requests;
   the `agy` hook adapter also needs `mktemp`, `perl`, and `sleep`, and denies

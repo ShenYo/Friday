@@ -319,7 +319,7 @@ managed 檔案的本機修改、會提供的 seed，以及中間每個 release �
 它先印出同樣的報告，再對這個 repository 執行該 release 自己的 `friday-propagate`：需要在 `main` 且工作目錄乾淨，
 用你的 `gh` 登入與 Git 身分開一個 sync pull request。它不發問，絕不 merge、開啟 auto-merge 或 force push；
 `friday-propagate` 拒絕的（工作目錄不乾淨、managed 檔案被改過、branch 已存在）照樣拒絕並說明原因，
-`--to` 指定比目前更舊的 release 也會拒絕。結束碼：`0` 完成或不需要做、`1` 拒絕、`2` 錯誤。
+`--to` 指定比目前更舊的 release 也會拒絕。結束碼：`0` 完成或不需要做、`1` 拒絕，或 push、開 pull request 失敗（會印出原因）、`2` 錯誤。
 
 兩者只需要 `git` 與 `jq`（同步另需 `gh`），不需要本機有 Friday checkout：它們把 `.friday-lock.json` 指名的
 repository（`friday.repo`，所以 fork 也適用）clone 到暫存目錄，結束時移除。測試時可用 `FRIDAY_URL` 指定其他

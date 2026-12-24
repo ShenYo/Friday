@@ -13,7 +13,8 @@
 # tags. FRIDAY_URL names another URL or path to clone Friday from, for tests.
 # It needs git, jq and gh.
 #
-# Exit status: 0 done or nothing to do, 1 refused, 2 an error.
+# Exit status: 0 done or nothing to do; 1 refused, or the push or the pull
+# request failed (the reason is printed); 2 an error.
 set -uo pipefail
 
 prog=friday-sync

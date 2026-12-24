@@ -398,7 +398,8 @@ with your `gh` login and Git identity. It asks no question, never merges, arms
 auto-merge or force-pushes, refuses what `friday-propagate` refuses (a dirty tree,
 an edited managed file, an existing branch) with the reason, and refuses `--to`
 a release older than the one in use. Exit status: `0` done or nothing to do, `1`
-refused, `2` an error.
+refused, or the push or pull request failed (the reason is printed), `2` an
+error.
 
 Both need `git` and `jq` (the sync also `gh`) and no Friday checkout: they clone
 the repository `.friday-lock.json` names (`friday.repo`, so a fork works) into a

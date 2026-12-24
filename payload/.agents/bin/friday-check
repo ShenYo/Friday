@@ -71,7 +71,7 @@ open_friday() { # <wanted tag, or empty for the highest>
   trap 'exit 130' INT
   trap 'exit 143' TERM
   kit=$work/friday
-  out=$(git -c core.autocrlf=false clone -q -- "$url" "$kit" 2>&1) || die "cannot clone Friday from $url: $out"
+  out=$(git -c core.autocrlf=false clone -q --origin origin -- "$url" "$kit" 2>&1) || die "cannot clone Friday from $url: $out"
   git -C "$kit" checkout -q main 2>/dev/null || die "$url has no main branch"
 
   releases=$(git -C "$kit" tag -l 'v[0-9]*' | grep -E "$RELEASE_RE" | sort_versions)
@@ -90,10 +90,10 @@ open_friday() { # <wanted tag, or empty for the highest>
 
 blob() { git -C "$kit" show "$tree:payload/$1"; }
 
-# Sets from, from_ref, older, state, drifted, added, changed, removed, offers
-# and between.
+# Sets from, from_ref, older, state, drifted, added, changed, removed, own,
+# offers and between.
 survey() {
-  local out rel r commit offered ref
+  local out rel r commit offered ref why
   read_release_list
 
   # What this repository is on: its release tag when Friday still has it, else
@@ -136,6 +136,28 @@ survey() {
     [ -n "$rel" ] || continue
     printf '%s\n' "${managed[@]}" | grep -Fx -- "$rel" >/dev/null || removed+=("$rel")
   done < <(jq -r '.managed_core? // {} | keys[]' "$root/$CONSUMER_LOCK")
+
+  # A file that joined the managed core and that this repository has its own
+  # version of: friday-propagate refuses it, by the rule repeated here from its
+  # joined_own and unmodified_blocker.
+  own=()
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    why=
+    if [ -L "$root/$rel" ]; then why="it is a link"
+    elif [ ! -e "$root/$rel" ]; then continue
+    elif [ -f "$root/$rel" ] && blob "$rel" | cmp -s - "$root/$rel"; then continue
+    elif ! git -C "$root" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1; then
+      why="Git does not track it: it is untracked or ignored"
+    elif ! [[ $commit =~ ^[0-9a-f]{40}$ ]] || ! git -C "$kit" cat-file -e "$commit^{commit}" 2>/dev/null; then
+      why="the release its lock records cannot be read here"
+    elif ! git -C "$kit" cat-file -e "$commit:payload/$rel" 2>/dev/null; then
+      why="that release did not ship it"
+    elif ! git -C "$kit" show "$commit:payload/$rel" | cmp -s - "$root/$rel"; then
+      why="it differs from that release's copy"
+    fi
+    [ -z "$why" ] || own+=("$rel ($why)")
+  done < <(printf '%s\n' "$out" | sed -n 's/^  \(.*\) (new in the payload)$/\1/p')
 
   # The seeds the sync would offer, by friday-propagate's rule, read from the
   # last origin/main this clone fetched (nothing is fetched here).
@@ -222,6 +244,11 @@ report() {
     echo "Local edits to managed files:"
     printf '%s\n' "$drifted" | sed 's/^/  /'
   fi
+  if [ ${#own[@]} -gt 0 ]; then
+    echo ""
+    echo "Joined the managed core, and this repository has its own version (friday-sync refuses):"
+    printf '  %s\n' "${own[@]}"
+  fi
   if [ ${#offers[@]} -gt 0 ]; then
     echo ""
     echo "Seeds it would be offered:"
@@ -270,6 +297,10 @@ main() {
   echo ""
   if $older; then
     echo "Nothing is to be done: friday-sync does not go back to an older release."
+    exit 1
+  fi
+  if [ ${#own[@]} -gt 0 ]; then
+    echo "Reconcile what is named above first, then:  .agents/bin/friday-sync --to $tag"
     exit 1
   fi
   case "$state" in

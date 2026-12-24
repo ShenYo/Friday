@@ -208,17 +208,75 @@ ln -s "$(command -v jq)" "$case_dir/nojq/jq"
 status=$?
 check "missing gh: exit 2, gh named" log_is sync 2 "'gh' is required"
 
+echo '{"friday":{"repo":"owner/kit","tag":"v1.0.0"},"managed_core":{}}' > "$c/.friday-lock.json"
+run check
+check "empty managed core: exit 2" log_is check 2 "cannot judge this repository"
+check "empty managed core: never reads as in sync" lacks "$case_dir/check.log" "State:"
+
 rm "$c/.friday-lock.json"
 run check
 check "no lock: exit 2" log_is check 2 "no .friday-lock.json"
+
+# --- a file that joins the managed core where the consumer has one -------------
+# The kit ships extra.md before it is managed, as a seed that becomes managed.
+joined=joined.md
+for copy in unmodified edited untracked link; do
+  new_case
+  echo "as shipped" > "$kit/payload/$joined"
+  echo "!$joined" >> "$kit/bin/managed-core.txt"
+  git -C "$kit" add -A && git -C "$kit" commit -qm "payload: ship $joined"
+  new_consumer
+  case "$copy" in
+    edited) echo "my own" > "$c/$joined"; commit_consumer "docs: my own $joined" ;;
+    untracked) git -C "$c" rm -q --cached "$joined"; echo "my own" > "$c/$joined"
+      git -C "$c" commit -qm "chore: untrack" && git -C "$c" push -q origin main
+      echo "/$joined" >> "$c/.git/info/exclude" ;;
+    link) echo "as released" > "$c/target.md"; rm "$c/$joined"; ln -s target.md "$c/$joined"
+      commit_consumer "chore: a link" ;;
+  esac
+  { grep -vx "!$joined" "$kit/bin/managed-core.txt"; echo "$joined"; } > "$kit/next" \
+    && mv "$kit/next" "$kit/bin/managed-core.txt"
+  echo "as released" > "$kit/payload/$joined"
+  release v1.1.0 "$(managed | sed -n 1p)"
+  run check
+  cp "$case_dir/check.log" "$case_dir/check.first"
+  run sync
+  if [ "$copy" = unmodified ]; then
+    check "joined, $copy: check offers the sync" \
+      test "$(tail -1 "$case_dir/check.first")" = "To take it:  .agents/bin/friday-sync --to v1.1.0"
+    check "joined, $copy: sync carries it" test "$status,$(prs)" = 0,1
+    check "joined, $copy: with the release's content" \
+      test "$(git -C "$c" show "chore/sync-managed-core-v1.1.0:$joined")" = "as released"
+  else
+    check "joined, $copy: check names the file as refused" \
+      bash -c "sed -n '/^Joined the managed core/,/^\$/p' '$case_dir/check.first' | grep -q '^  $joined ('"
+    check "joined, $copy: check asks to reconcile first" \
+      test "$(tail -1 "$case_dir/check.first")" = "Reconcile what is named above first, then:  .agents/bin/friday-sync --to v1.1.0"
+    check "joined, $copy: sync refuses it" log_is sync 1 "REFUSED — joined the managed core"
+    check "joined, $copy: no pull request" test "$(prs)" = 0
+  fi
+done
 
 # --- a named release, and an older one that holds the same files ----------------
 new_case; new_consumer
 release v1.1.0 "$(managed | sed -n 1p)"; release v1.2.0 "$(managed | sed -n 3p)"
 run check --to v1.1.0
 check "named: check compares with it" log_is check 1 "Compared with:          v1.1.0"
+# main now holds another friday-propagate than the tags do.
+{ sed -n 1p "$kit/bin/friday-propagate"; echo 'echo THE-TOOL-ON-MAIN; exit 9'
+  sed 1d "$kit/bin/friday-propagate"; } > "$kit/next" && mv "$kit/next" "$kit/bin/friday-propagate"
+git -C "$kit" commit -qam "bin: a newer tool" && git -C "$kit" push -q origin main
 run sync --to v1.1.0
 check "named: sync carries that release" git -C "$c" rev-parse -q --verify refs/heads/chore/sync-managed-core-v1.1.0
+check "named: with that release's friday-propagate, not main's" \
+  bash -c "[ $status = 0 ] && ! grep -q THE-TOOL-ON-MAIN '$case_dir/sync.log'"
+
+# --- a Git configuration that names the clone's remote otherwise ----------------
+new_case; new_consumer
+release v1.1.0 "$(managed | sed -n 1p)"
+printf '[clone]\n\tdefaultRemoteName = upstream\n' > "$case_dir/gitconfig"
+GIT_CONFIG_GLOBAL="$case_dir/gitconfig" run sync
+check "clone.defaultRemoteName: sync still opens its pull request" test "$status,$(prs)" = 0,1
 
 new_case; new_consumer
 echo note >> "$kit/docs/changelog/v1.md"; git -C "$kit" commit -qam "docs: a note" \

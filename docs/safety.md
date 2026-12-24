@@ -9,9 +9,11 @@
 [`guard-collaborative-git.sh`](../payload/.agents/hooks/guard-collaborative-git.sh)
 runs before every Bash tool call and refuses:
 
-- `git push --force` / `--force-with-lease`, `reset --hard`, `clean`,
+- `git push --force` / `--force-with-lease` / `--mirror`, `reset --hard`, `clean`,
   `branch -D`, `stash clear|drop`, `worktree remove`,
   `remote remove|set-url`, `git rm`
+- `git restore <path>`, `git checkout -- <path>` and `git checkout .`, which
+  overwrite uncommitted edits; `git restore --staged <path>` stays free
 - `find … -delete`, `gh repo delete`, `gh release delete|delete-asset`,
   `gh api -X DELETE`, with or without `gh` flags such as `-R` before or between
   the subcommand words (spellings that still pass are listed under
@@ -206,7 +208,7 @@ default branch are refused however the command was spelled: `--force`, `-f`,
 a leading `+` on the refspec, `--delete` and `:ref` all reduce to the same two
 tests. A person can still delete a remote branch or tag by typing its name in
 their own terminal. The refs that `git push --mirror` deletes never reach the
-hook.
+hook; the runtime guard refuses that flag from an agent.
 
 Two limits remain. `core.hooksPath` is per-clone configuration that is never
 cloned, so a fresh clone runs no hook until someone sets it (in a consumer,

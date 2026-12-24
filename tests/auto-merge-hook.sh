@@ -579,6 +579,124 @@ for command in \
   'git -C log clean' 'git clean -e log -- clean'; do
   refused "$command"
 done
+# A mirror push deletes every remote ref the clone does not have.
+for command in \
+  'git push --mirror' 'git push --mirror origin' 'git push origin --mirror' 'git -C /r push --mirror o' \
+  'git "push" "--mirror" o' '(git push --mirror o)' 'x=$(git push o --mirror)' 'git push --mirror>log' \
+  $'bash <<EOF\ngit push --mirror o\nEOF' \
+  'git -c remote.origin.mirror=true push' 'git -c remote.origin.mirror push origin' \
+  'git -c "remote.origin.mirror=true" push' 'git -C d -c Remote.a.b.Mirror=1 -c a.b=c push' \
+  'git -c remote.origin.mirror=true -C d push'; do
+  refused "$command"
+done
+for command in \
+  'git -c remote.origin.mirror=false push' 'git -c remote.origin.mirror=true fetch' \
+  'git clone --mirror https://h/o/r.git' 'git clone --mirror https://h/o/push.git' \
+  'git remote add --mirror=push backup u' 'git push origin feat/mirror' 'git push origin feat--mirror' \
+  'git push --no-mirror origin x' 'git push origin x; ls --mirror' 'git commit -m "fix: refuse git push --mirror"' \
+  'git log --grep="push --mirror"'; do
+  passed "$command"
+done
+
+# What overwrites files in the working tree is refused; what moves the index or
+# the branch is not.
+for command in \
+  'git restore a' 'git restore .' 'git restore -- a' 'git restore --source=HEAD~1 a' 'git restore -s HEAD a' \
+  'git restore --staged --worktree a' 'git restore --worktree --staged a' 'git restore -SW a' 'git restore -WS a' \
+  'git restore -W a' 'git restore -S -W a' 'git -C d restore a' '(cd d && git restore a)' 'git "restore" "a b"' \
+  'git restore a 2>/dev/null' 'git restore --staged a && git restore a' 'git restore "$f"' \
+  'git checkout -- a' 'git checkout -- .' 'git checkout .' 'git checkout ./a' 'git checkout ../a b' \
+  'git checkout HEAD -- a' 'git checkout main -- a b' 'git checkout HEAD .' 'git checkout -q -- a' \
+  'git checkout -- "a b"' 'git -C d checkout -- a' 'git checkout -- a 2>&1 | tail' 'git checkout "--" a'; do
+  refused "$command"
+  refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
+done
+for command in \
+  'git restore --staged a' 'git restore --staged .' 'git restore -S a b' 'git restore --staged -- a' \
+  'git restore --staged "$f" "a b"' 'git restore --staged --source=HEAD~1 a' 'git restore --staged a 2>/dev/null' \
+  'git restore -q --staged a; git status' 'git restore a --staged' 'git restore --staged a && git checkout main' \
+  'git restore --ours a' 'git restore --theirs -- a' 'grep -rn "git restore" docs' 'git log --grep=restore' \
+  'git switch restore' 'git commit -m "git checkout -- x"' \
+  'git checkout main' 'git checkout -' 'git checkout -b feat/x' 'git checkout -b feat/x origin/main' \
+  'git checkout --detach' 'git checkout -q main 2>&1 | tail -1' 'git checkout main > ./log' \
+  'git checkout main 2> .log' 'git checkout main --' 'git checkout main -- 2>&1' 'git checkout main; ls .' \
+  'git checkout main && cat ./x' 'git checkout v1.2.3' 'git checkout --track origin/x' 'git checkout "$branch"' \
+  'git checkout $(git merge-base a b)' 'git checkout --ours -- a' 'git checkout --theirs -- a b' \
+  'git log --oneline -- checkout .'; do
+  passed "$command"
+done
+
+# A branch is deleted wherever its flag stands. With force it is no plain form.
+for command in 'git branch -r -d x' 'git branch -q -D x' 'git branch -rd o/x' 'git branch --quiet --delete x'; do
+  asked "$command" 'delete a local branch'
+  refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
+done
+for command in \
+  'git branch -df x' 'git branch -fd x' 'git branch -f -d x' 'git branch --force -d x' 'git branch -v -d x' \
+  'git branch x -d'; do
+  refused "$command"
+done
+for command in \
+  'git branch -a' 'git branch -vv' 'git branch -r --sort -committerdate' 'git branch --sort=-committerdate' \
+  'git branch -f x main' 'git branch --list "feat-d"' 'git branch -m old-d new' 'git branch -u origin/d' \
+  'git branch --contains HEAD'; do
+  passed "$command"
+done
+
+# A redirection between the words hides nothing.
+for command in \
+  'rm >&log -rf x' 'rm &>log -r x' 'git reset >log --hard' 'git reset 2>/dev/null --hard' 'git push >|log -f' \
+  'git push >&log -f' 'git push &>>log --force o' 'git stash >log drop' 'gh >|log pr merge 1' \
+  'gh -R o/r 2>/dev/null pr merge 12' 'gh pr >&log merge 1' 'gh api >|log repos/o/r/pulls/1/merge -X PUT' \
+  'git worktree >&log remove --force w' 'git reset <<<x --hard'; do
+  refused "$command"
+done
+for command in \
+  'rm -f x >log 2>&1' 'rm -f x 2>/dev/null; ls -r' 'rm x >log; grep -r y .' 'git push origin x > log 2>&1; tail -f log' \
+  'git push origin x 2>&1 | grep -f pats' 'gh pr view 1 >| log' 'git log >& log' '[[ a > b ]] && git status' \
+  'echo "a > b" && git status' 'git commit -m "a > b -n"' 'git diff > x-n' 'git reset --soft HEAD~1 >log'; do
+  passed "$command"
+done
+
+# Text that git runs as a command is read like one.
+for command in \
+  "git -c alias.x='!git push -f' x" 'git -c alias.x="!git push -f" x' "git -c 'alias.x=!git push -f' x" \
+  "git -c alias.x='push --force' x" 'git -c "alias.x=reset --hard" x' "git -c alias.x='!rm -rf y' x" \
+  "git -c alias.x='!make; git push -f' x" \
+  "git rebase -x 'git push -f' main" 'git rebase -x"git push -f" main' \
+  'git rebase -i --exec "make && git reset --hard" main' "git rebase --exec='git clean -fd' main" \
+  "git -C d rebase main -x 'rm -rf build'" "git rebase -x 'gh pr merge 1' main" \
+  "git submodule foreach 'git reset --hard'" "git submodule foreach --recursive 'git clean -fd'" \
+  'git submodule foreach "git checkout -- ."' "git submodule --quiet foreach 'cd a && git push -f'" \
+  'git submodule foreach git restore .' "git submodule foreach 'git branch -D x'"; do
+  refused "$command"
+done
+for command in \
+  "git -c alias.x='!git push origin x' x" "git -c alias.x='log --oneline' x" "git rebase -x 'npm test' main" \
+  "git rebase -x 'npm test && git status' main" 'git rebase --onto main feat' "git submodule foreach 'git status'" \
+  "git submodule foreach 'git checkout main && git pull'" 'git submodule update --init --recursive' \
+  "git commit -m \"rebase -x 'git push -f'\"" "git commit -m \"docs: alias.x='reset --hard' and foreach\"" \
+  'git -c user.name="git push -f" log; echo rebase' 'git log --grep "submodule foreach git push -f"' \
+  'git rebase main; echo "git push -f"' "git rebase -x 'make' main; git commit -m \"git reset --hard\""; do
+  passed "$command"
+done
+
+# A dashed program is git, and so is a variable before a word that is hardly any
+# other program's. Both count only where a command starts.
+for command in \
+  'git-worktree remove --force w' 'git-push -f' 'git-push --mirror o' '/usr/lib/git-core/git-push --force' \
+  'cd a && git-reset --hard' 'git-clean -fd' 'git-restore a' 'git-checkout -- a' 'A=1 git-push -f' \
+  'env $v push -f' '$v push -f' '"$GIT" reset --hard' '${GIT:-git} push --force' 'A=1 $v push -f' 'time $v push -f' \
+  $'"$v" push \\\n -f' 'command $v stash drop' '$g -C d push -f' '$g push --mirror' '$g worktree remove --force w' '$g branch -D x'; do
+  refused "$command"
+done
+for command in \
+  'git-lfs push origin x' 'git-worktree list' 'git-lfs prune' 'cat git-push -f' 'ls skills/git-commit -n' \
+  'bash tests/git-push -d' 'git-cliff --tag v1' '$v push origin x' '$MAKE clean' '$ADB push a b' '$DOCKER rm -f x' \
+  'env $v status' 'echo $v push -f' '$KUBECTL config view' './deploy.sh $v push -f' '$RESTIC restore x' \
+  'for f in a; do $f push x; done'; do
+  passed "$command"
+done
 expect "an incomplete --auto names the accepted form" 2 \
   "gh pr merge <n> --auto --squash -R owner/repo', alone on the line" 'gh pr merge 12 --auto'
 
@@ -601,11 +719,11 @@ for text in copy flags_copy; do
   break_hook "s/\"\$$text\" | sed -e /\"\$$text\" | false /"
   expect "a failing sed on the $text blocks" 2 "cannot read the command" 'gh pr view $n' "$broken"
 done
-break_hook 's/^  | awk "\$split_program") /  | false) /'
+break_hook 's/^  | awk -v .*"\$split_program") /  | false) /'
 expect "a failing walk blocks" 2 "cannot split the command" 'git status' "$broken"
 break_hook 's/^bare=.*/bare=$(false) \\/'
 expect "a failing tr blocks" 2 "cannot read the command" 'git status' "$broken"
-break_hook 's/^grep -Eq "\${split_args\[@\]}"/(exit 2)/'
+break_hook 's/^  grep -Eq "\${split_args\[@\]}"/  (exit 2)/'
 expect "a failing search of the copy blocks" 2 "cannot search the command" 'git status' "$broken"
 for missing in sed awk tr; do
   mkdir "$work/no-$missing"

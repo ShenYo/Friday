@@ -578,6 +578,30 @@ require_guard_blocked '{"tool_name":"Bash","tool_input":{"command":"git branch -
 require_guard_blocked '{"tool_name":"Bash","tool_input":{"command":"git tag -d v1"}}'
 require_guard_blocked '{"tool_name":"Bash","tool_input":{"command":"git push origin --delete feat/x"}}'
 require_guard_blocked '{"tool_name":"Bash","tool_input":{"command":"git push origin :feat/x"}}'
+# A mirror push deletes remote refs, and restoring files over uncommitted edits
+# loses them. Also: a redirection between the words, a command given as text,
+# a dashed program and a variable that stands for git.
+for refused_command in \
+  'git push --mirror origin' \
+  'git -c remote.origin.mirror=true push' \
+  'git restore README.md' \
+  'git restore --staged --worktree README.md' \
+  'git checkout -- README.md' \
+  'git checkout .' \
+  'git branch -df feat/x' \
+  'git branch -f -d feat/x' \
+  'git branch -r -d origin/x' \
+  'git branch -q -D feat/x' \
+  'rm >&log -rf x' \
+  'gh >|log pr merge 1' \
+  "git -c alias.x='!git push -f' x" \
+  "git rebase -x 'git push -f' main" \
+  "git submodule foreach 'git reset --hard'" \
+  'git-worktree remove --force w' \
+  'env $v push -f'; do
+  require_guard_blocked "$(jq -cn --arg c "$refused_command" \
+    '{tool_name:"Bash", tool_input:{command:$c}}')"
+done
 # Human-review checkpoints: integrating a change, delegating that decision to
 # CI, and altering a shared review artifact.
 require_guard_blocked '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 12"}}'
@@ -616,6 +640,17 @@ for allowed_command in \
   'git push --dry-run origin feat/x' \
   'git tag v1' \
   'git branch feat/new' \
+  'git branch -f feat/new main' \
+  'git clone --mirror https://example.invalid/o/r.git' \
+  'git -c remote.origin.mirror=false push' \
+  'git restore --staged README.md' \
+  'git checkout main' \
+  'git checkout -b feat/x origin/main' \
+  'rm -f x >log 2>&1' \
+  "git rebase -x 'npm test' main" \
+  "git submodule foreach 'git status'" \
+  'git-lfs push origin feat/x' \
+  'env $v status' \
   'gh pr create --fill' \
   'gh pr create --draft' \
   'gh pr create --label draft' \

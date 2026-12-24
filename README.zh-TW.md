@@ -46,10 +46,10 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 | 個人 Skills 或偏好 | 讓個人範圍維持個人 | 留在你的個人層；不要把它推進 Friday。 |
 | 專案特有的政策或檢查 | 保留消費端的所有權 | 在審查過共享 baseline 之後，再新增消費端 overlay。 |
 
-## 現況（2026-12-23）
+## 現況（2026-12-24）
 
-> **摘要**：managed core 現為二十五檔，最新 release 是 v1.10.0（2026-12-23），補上 guard 與 `pre-commit` 會漏看的
-> 幾種情況（夾在 `gh` 後面的 flag、很長的指令、讀不到的檔名），使用者可以在自己的終端機刪除 remote ref。每個 consumer 在自己的
+> **摘要**：managed core 現為二十五檔，最新 release 是 v1.11.0（2026-12-24）：consumer 用 `friday-check` 與
+> `friday-sync` 自己檢查並取得 release，不再定時檢查；guard 與 `pre-commit` 也補上幾種漏看的情況。每個 consumer 在自己的
 > `.friday-lock.json` 記錄上次同步的 release；release 改了 managed-core 檔案時，`friday-propagate` 會在落後的 consumer 各開一個 sync PR。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
 > external-runtime 收尾，以及 managed-core 更新 bot。
@@ -57,9 +57,9 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 已就位：
 
 - managed core：25 個檔案，列在 [`bin/managed-core.txt`](./bin/managed-core.txt)。
-  `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個，`.agents/docs/dispatch.md` 是第 19 個，`.agents/hooks/agy-pretool-adapter.sh` 是第 20 個，`.agents/model-routing.md`、`.agents/skills/git/github-pr-verify/agents/openai.yaml` 與 `.github/workflows/secret-scan.yml` 是第 21 到 23 個。第 24、25 個是 `.agents/bin/friday-check` 與 `.agents/bin/friday-sync`，讓 consumer 自己檢查並取得 release；尚未發行。
+  `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個，`.agents/docs/dispatch.md` 是第 19 個，`.agents/hooks/agy-pretool-adapter.sh` 是第 20 個，`.agents/model-routing.md`、`.agents/skills/git/github-pr-verify/agents/openai.yaml` 與 `.github/workflows/secret-scan.yml` 是第 21 到 23 個。第 24、25 個是 `.agents/bin/friday-check` 與 `.agents/bin/friday-sync`，讓 consumer 自己檢查並取得 release。
 - 已發行 `v1.0.0` 與 `v1.0.1`（2026-10-25），`v1.1.0` 與 `v1.1.1`（2026-10-26）、`v1.1.2`（2026-11-03）、`v1.1.3`（2026-11-04），
-  `v1.1.4`（2026-11-10），`v1.2.0`（2026-11-11），`v1.3.0`（2026-11-13），`v1.4.0`（2026-11-22），`v1.5.0`（2026-11-25），`v1.6.0`（2026-11-27），`v1.7.0`（2026-12-08），`v1.8.0`（2026-12-18），`v1.9.0`（2026-12-23），以及 `v1.10.0`（2026-12-23）：
+  `v1.1.4`（2026-11-10），`v1.2.0`（2026-11-11），`v1.3.0`（2026-11-13），`v1.4.0`（2026-11-22），`v1.5.0`（2026-11-25），`v1.6.0`（2026-11-27），`v1.7.0`（2026-12-08），`v1.8.0`（2026-12-18），`v1.9.0`（2026-12-23），`v1.10.0`（2026-12-23），以及 `v1.11.0`（2026-12-24）：
   `v1.1.0` 帶來 `.agents/bin/setup.sh`、`CLAUDE.md` seed 與以 release 為準的安裝（`install.sh` 安裝 release，而不是 checkout）。
   consumer 只以 release 接收 managed core（見 [發行版本（Releases）](./docs/releases.md#releases)）。
   `v1.2.0` 把 protected-paths guard 與 `github-pr-verify` 收進 managed core。`v1.3.0` 讓該 guard 跟著 Bash 指令裡的 `cd` 與 `pushd`。
@@ -67,7 +67,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
   `v1.5.0` 補強 protected-paths guard（更多寫入寫法、續行），並新增 default branch 的 ruleset seed。
   `v1.6.0` 讓 agent 的 auto-merge 受新的 `.agents/bin/check-auto-merge` 把關，新增 `.agents/auto-merge` 退出用的 seed，
   並讓 protected-paths 掃描對很長的 clause 維持線性。`v1.7.0` 新增 `agy` `run_command` guard adapter、含 model 表 seed 的 dispatch tier，
-  讓 `setup.sh` 可在 linked worktree 執行，以及 `create-pr` 的摘要與風險指引。`v1.8.0` 讓 consumer self-check 驗證 `agy` hook 接線、讓 `friday-propagate` 將每個缺少的 seed 提供一次、把 CI 測試與 `friday-behind.yml` seed 改為只在 macOS 執行，並在 architecture 文件補充變更與 seed 如何抵達 consumer 的概覽。`v1.9.0` 把 secret-scan workflow、model 表與一個 Skill 檔案收進 managed core，新增 `.gitleaks.toml` seed，讓 agent 一律先以 draft 開 pull request，把 handoff 改為每個 task 一個檔案，並讓 push Skill 不再因使用者指名就 force push 或刪除 remote ref。`v1.10.0` 補上 collaborative-Git guard 與 `pre-commit` 的漏洞（`gh` 與 subcommand 之間的 flag、很長的指令、讀不到的檔名），並讓使用者可以在自己的終端機刪除 remote ref。
+  讓 `setup.sh` 可在 linked worktree 執行，以及 `create-pr` 的摘要與風險指引。`v1.8.0` 讓 consumer self-check 驗證 `agy` hook 接線、讓 `friday-propagate` 將每個缺少的 seed 提供一次、把 CI 測試與 `friday-behind.yml` seed 改為只在 macOS 執行，並在 architecture 文件補充變更與 seed 如何抵達 consumer 的概覽。`v1.9.0` 把 secret-scan workflow、model 表與一個 Skill 檔案收進 managed core，新增 `.gitleaks.toml` seed，讓 agent 一律先以 draft 開 pull request，把 handoff 改為每個 task 一個檔案，並讓 push Skill 不再因使用者指名就 force push 或刪除 remote ref。`v1.10.0` 補上 collaborative-Git guard 與 `pre-commit` 的漏洞（`gh` 與 subcommand 之間的 flag、很長的指令、讀不到的檔名），並讓使用者可以在自己的終端機刪除 remote ref。`v1.11.0` 新增 `.agents/bin/friday-check` 與 `.agents/bin/friday-sync`，移除每週執行的 `friday-behind.yml` seed，讓 Claude Code 在 Git 可復原的刪除前先詢問，並補上 collaborative-Git guard 與 secret scan 更多漏看的情況。
 - 每個 consumer 在自己的 `.friday-lock.json` 記錄上次同步的 release。release 改了 managed-core 檔案時，
   `friday-propagate` 會在每個落後的 consumer 開一個 sync PR，並把該 consumer 缺少的 seed 各提供一次；
   `friday-lock check` 回報 consumer 自己的狀態，本 README 不追蹤。被提供時 `.agents/hooks.json` 與

@@ -65,10 +65,10 @@ describes the present.
 | Personal skills or preferences | Keep personal scope personal | Keep them in your personal layer; do not promote them into Friday. |
 | Project-specific policy or checks | Preserve consumer ownership | Add a consumer overlay after reviewing the shared baseline. |
 
-## Status (2026-12-23)
+## Status (2026-12-24)
 
-> **中文摘要**：managed core 現為二十五檔，最新 release 是 v1.10.0（2026-12-23），補上 guard 與 `pre-commit` 會漏看的
-> 幾種情況（夾在 `gh` 後面的 flag、很長的指令、讀不到的檔名），使用者可以在自己的終端機刪除 remote ref。每個 consumer 在自己的
+> **中文摘要**：managed core 現為二十五檔，最新 release 是 v1.11.0（2026-12-24）：consumer 用 `friday-check` 與
+> `friday-sync` 自己檢查並取得 release，不再定時檢查；guard 與 `pre-commit` 也補上幾種漏看的情況。每個 consumer 在自己的
 > `.friday-lock.json` 記錄上次同步的 release；release 改了 managed-core 檔案時，`friday-propagate` 會在落後的 consumer 各開一個 sync PR。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
 > external-runtime 收尾，以及 managed-core 更新 bot。
@@ -77,10 +77,10 @@ In place:
 
 - The managed core: 25 files, listed in [`bin/managed-core.txt`](./bin/managed-core.txt).
   `v1.0.0` (2026-10-25) shipped the first 14; `.agents/bin/setup.sh` is the 15th,
-  `.agents/hooks/guard-protected-paths.sh` the 16th, `github-pr-verify` the 17th, `.agents/bin/check-auto-merge` the 18th, `.agents/docs/dispatch.md` the 19th, `.agents/hooks/agy-pretool-adapter.sh` the 20th, and `.agents/model-routing.md`, `.agents/skills/git/github-pr-verify/agents/openai.yaml` and `.github/workflows/secret-scan.yml` the 21st to 23rd. `.agents/bin/friday-check` and `.agents/bin/friday-sync`, the 24th and 25th, let a consumer check for a release and take it; they are not in a release yet.
+  `.agents/hooks/guard-protected-paths.sh` the 16th, `github-pr-verify` the 17th, `.agents/bin/check-auto-merge` the 18th, `.agents/docs/dispatch.md` the 19th, `.agents/hooks/agy-pretool-adapter.sh` the 20th, and `.agents/model-routing.md`, `.agents/skills/git/github-pr-verify/agents/openai.yaml` and `.github/workflows/secret-scan.yml` the 21st to 23rd. `.agents/bin/friday-check` and `.agents/bin/friday-sync`, the 24th and 25th, let a consumer check for a release and take it.
 - Released as `v1.0.0` and `v1.0.1` (2026-10-25), then `v1.1.0` and `v1.1.1`
   (2026-10-26), `v1.1.2` (2026-11-03), `v1.1.3` (2026-11-04), `v1.1.4`
-  (2026-11-10), `v1.2.0` (2026-11-11), `v1.3.0` (2026-11-13), `v1.4.0` (2026-11-22), `v1.5.0` (2026-11-25), `v1.6.0` (2026-11-27), `v1.7.0` (2026-12-08), `v1.8.0` (2026-12-18), `v1.9.0` (2026-12-23) and `v1.10.0` (2026-12-23): `v1.1.0` brought `.agents/bin/setup.sh`, the `CLAUDE.md` seed and
+  (2026-11-10), `v1.2.0` (2026-11-11), `v1.3.0` (2026-11-13), `v1.4.0` (2026-11-22), `v1.5.0` (2026-11-25), `v1.6.0` (2026-11-27), `v1.7.0` (2026-12-08), `v1.8.0` (2026-12-18), `v1.9.0` (2026-12-23), `v1.10.0` (2026-12-23) and `v1.11.0` (2026-12-24): `v1.1.0` brought `.agents/bin/setup.sh`, the `CLAUDE.md` seed and
   release-based install (`install.sh` installs a release, not the checkout). Consumers receive the managed core only as a release
   (see [Releases](./docs/releases.md#releases)). `v1.2.0` brought the
   protected-paths guard and `github-pr-verify` into the managed core. `v1.3.0` made that guard follow `cd` and `pushd` in a Bash command.
@@ -88,7 +88,7 @@ In place:
   protected-paths guard (more write spellings, line continuations) and added a default-branch ruleset seed. `v1.6.0` gated agent
   auto-merge on the new `.agents/bin/check-auto-merge` script, added the `.agents/auto-merge` opt-out seed, and kept the
   protected-paths scan linear on a long clause. `v1.7.0` added the `agy` `run_command` guard adapter, dispatch tiers
-  with a model-table seed, `setup.sh` in a linked worktree, and summary and risk guidance in `create-pr`. `v1.8.0` made the consumer self-check verify `agy` hook wiring, made `friday-propagate` offer each missing seed once, moved CI tests and the `friday-behind.yml` seed to macOS only, and added an architecture overview of how changes and seeds reach consumers. `v1.9.0` moved the secret-scan workflow, the model table and one Skill file into the managed core, added the `.gitleaks.toml` seed, made agents open pull requests as drafts, kept handoffs in one file per task, and stopped the push Skill from letting a named request force-push or delete a remote ref. `v1.10.0` closed ways past the collaborative-Git guard and `pre-commit` (a flag between `gh` and its subcommand, a very long command, file names that could not be read), and let a person delete a remote ref from their own terminal.
+  with a model-table seed, `setup.sh` in a linked worktree, and summary and risk guidance in `create-pr`. `v1.8.0` made the consumer self-check verify `agy` hook wiring, made `friday-propagate` offer each missing seed once, moved CI tests and the `friday-behind.yml` seed to macOS only, and added an architecture overview of how changes and seeds reach consumers. `v1.9.0` moved the secret-scan workflow, the model table and one Skill file into the managed core, added the `.gitleaks.toml` seed, made agents open pull requests as drafts, kept handoffs in one file per task, and stopped the push Skill from letting a named request force-push or delete a remote ref. `v1.10.0` closed ways past the collaborative-Git guard and `pre-commit` (a flag between `gh` and its subcommand, a very long command, file names that could not be read), and let a person delete a remote ref from their own terminal. `v1.11.0` added `.agents/bin/friday-check` and `.agents/bin/friday-sync`, removed the weekly `friday-behind.yml` seed, made Claude Code ask before a Git deletion that Git can undo, and closed more ways past the collaborative-Git guard and the secret scan.
 - Each consumer records the release it last synced to in its `.friday-lock.json`. When a release
   changes managed-core files, `friday-propagate` opens one sync PR in each consumer that is behind,
   and offers once each seed that consumer lacks; `friday-lock check` reports a consumer's own state,

@@ -194,6 +194,18 @@ git config diff.blind.command true
 echo '* diff=blind' > .gitattributes
 blinded driver "a diff driver command"
 
+# Git shows no lines of a file it takes for binary, unless --text is given.
+new_repo binary
+printf 'password = "%s%s"\n\0\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up
+git add settings
+expect "a staged secret in a file with a NUL byte is refused" 1 "settings"
+
+new_repo no-diff
+echo '* -diff' > .gitattributes
+printf 'password = "%s%s"\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up
+git add .gitattributes settings
+expect "a staged secret in a file with the -diff attribute is refused" 1 "settings"
+
 # A line of content that looks like a file header is still content.
 new_repo plus
 printf '++ password = "%s%s"\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up

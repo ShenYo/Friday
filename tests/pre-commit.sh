@@ -200,6 +200,19 @@ printf '++ password = "%s%s"\n' abcdefghij klmnopqrstuvwx > settings # secret-sc
 git add settings
 expect "a staged secret on a line that starts with ++ is refused" 1 "settings"
 
+# The rule file is exempt, and the file after it in the diff is not.
+new_repo exempt-first
+real_hook=$hook
+hook=.agents/githooks/pre-commit
+mkdir -p .agents/githooks
+cp "$real_hook" "$hook"
+git add .agents
+expect "the rule file itself can be committed" 0 ""
+printf 'password = "%s%s"\n' abcdefghij klmnopqrstuvwx > zz-settings # secret-scan:allow, made up
+git add zz-settings
+expect "a staged secret after the rule file is refused" 1 "zz-settings"
+hook=$real_hook
+
 # commit-msg counts the changed lines to ask for a body. Under
 # diff.renames=copies a copied file must still count.
 hook=$root/payload/.agents/githooks/commit-msg
@@ -215,6 +228,10 @@ expect "an ordinary commit needs no body with diff.renames=copies" 0 "" message
 cp source copy
 git add copy
 expect "a copied file counts toward the body rule" 1 "with no body" message
+git reset -q --hard
+git config diff.renames false
+git mv source moved
+expect "a renamed file needs no body with diff.renames=false" 0 "" message
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"

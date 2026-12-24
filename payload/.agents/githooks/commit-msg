@@ -112,7 +112,8 @@ printf '%s' "$summary" | grep -Eqi '[[:space:]](and[[:space:]]also|and[[:space:]
 body=$(printf '%s\n' "$body_all" | tail -n +2 | grep -v '^[[:space:]]*$' \
   | grep -Ev '^(Co-Authored-By|Co-authored-by|Signed-off-by|Refs|Closes|Fixes|Task|Reviewed-by):' || true)
 if [ -z "${body//[[:space:]]/}" ]; then
-  # -M: under diff.renames=copies a copied file would count no lines.
+  # -M: a rename counts only its edits and a copy counts in full, whatever
+  # diff.renames says.
   changed=$(git diff --cached -M --numstat 2>/dev/null | awk '{a+=$1; d+=$2} END{print (a+d)+0}')
   : "${changed:=0}"
   [ "$changed" -le 40 ] \

@@ -404,6 +404,184 @@ while [ "$n" -lt 50 ]; do deep+='${x%"'; n=$((n + 1)); done
 expect "50 nested quotes are read" 0 "" "git x \"$deep"
 expect "200 nested quotes are refused" 2 "cannot split the command" "git x \"$deep$deep$deep$deep"
 
+# What Git can undo is asked of the person under Claude Code, known by the
+# launcher's path and the payload, and refused everywhere else.
+mkdir -p "$work/.codex/hooks"
+ln -s ../../.agents/hooks/guard-collaborative-git.sh "$work/.codex/hooks/guard-collaborative-git.sh"
+claude_hook=$work/.claude/hooks/guard-collaborative-git.sh
+judged() { # <command> <hook> <permission mode>; sets out (stdout only) and code
+  set +e
+  out=$(jq -cn --arg c "$1" --arg m "$3" \
+    '{hook_event_name:"PreToolUse", permission_mode:$m, tool_name:"Bash", tool_input:{command:$c}}' \
+    | "$2" 2>/dev/null)
+  code=$?
+  set -e
+}
+asked() { # <command> <operation named in the reason>
+  judged "$1" "$claude_hook" default
+  if [ "$code" -ne 0 ] || ! printf '%s' "$out" | jq -es --arg op "$2" 'length == 1
+    and .[0].hookSpecificOutput.hookEventName == "PreToolUse"
+    and .[0].hookSpecificOutput.permissionDecision == "ask"
+    and (.[0].hookSpecificOutput.permissionDecisionReason
+      | contains($op) and contains("intent") and contains("checked"))' >/dev/null 2>&1; then
+    echo "FAIL: not asked (exit $code): $1: $out"
+    failures=$((failures + 1))
+  else
+    echo "ok: asked: $1"
+  fi
+}
+refused() { # <command> [hook] [permission mode]
+  judged "$1" "${2:-$claude_hook}" "${3:-default}"
+  if [ "$code" -ne 2 ] || [ -n "$out" ]; then
+    echo "FAIL: not refused (exit $code): $1 [${2:-claude} ${3:-default}]: $out"
+    failures=$((failures + 1))
+  else
+    echo "ok: refused: $1 [${3:-default}]"
+  fi
+}
+while IFS='|' read -r operation command; do
+  asked "$command" "$operation"
+  refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
+  refused "$command" "$work/.agents/hooks/guard-collaborative-git.sh"
+done <<'CASES'
+delete a local branch|git branch -d x
+delete a local branch|git branch -D x
+delete a local branch|git branch --delete x
+delete a local tag|git tag -d v1
+remove a worktree|git worktree remove w
+remove tracked files|git rm a
+remove tracked files|git rm --cached a
+change a remote's URL|git remote set-url origin u
+remove a remote|git remote remove origin
+remove a remote|git remote rm origin
+delete a local branch|git -C /tmp/r branch -d x
+remove tracked files|git -C d rm a
+remove tracked files|git rm "my file.txt"
+remove tracked files|git rm 'my file.txt' b
+delete a local branch|git status && git branch -d x
+CASES
+asked 'git branch -d x 2>&1 | tail -1' 'delete a local branch'
+asked 'git tag -d v1 2>/dev/null; echo ok' 'delete a local tag'
+asked 'git branch -d x &>/dev/null' 'delete a local branch'
+asked 'git branch -d x >/dev/null 2>&1' 'delete a local branch'
+asked 'git branch -d -- x' 'delete a local branch'
+asked 'git tag -d -- v1' 'delete a local tag'
+asked 'git worktree remove -- w' 'ignored files go too'
+asked 'git remote remove origin' 'note it first'
+asked 'git remote set-url --push origin u' 'note it first'
+asked 'git branch -d -r -q o/x' 'delete a local branch'
+asked 'git remote remove origin &>/dev/null' 'remove a remote'
+asked 'git branch -D x 2>&-' 'delete a local branch'
+asked 'cd /tmp/r && git worktree list; git worktree remove w && git branch -d x; echo "== done" $?' 'remove a worktree'
+asked 'git rm "my file"; echo $?' 'remove tracked files'
+asked 'git rm a; echo "git rm -f b"' 'remove tracked files'
+asked 'git branch -d x; git log --oneline -3; git branch -a; git remote -v' 'delete a local branch'
+asked 'git rm --dry-run --ignore-unmatch -q -n a' 'remove tracked files'
+asked 'git --no-pager branch -d x' 'delete a local branch'
+asked 'git remote -v rm origin' 'remove a remote'
+asked 'git branch -d x; git status | cat' 'delete a local branch'
+asked 'git remote -v remove origin' 'remove a remote'
+asked 'git branch -d x; git remote -v remove y' 'delete a local branch, remove a remote'
+for mode in acceptEdits auto; do
+  judged 'git branch -d x' "$claude_hook" "$mode"
+  if [ "$code" -eq 0 ] && [[ $out == *'"permissionDecision":"ask"'* ]]; then
+    echo "ok: asked in $mode"
+  else
+    echo "FAIL: not asked in $mode (exit $code): $out"
+    failures=$((failures + 1))
+  fi
+done
+set +e
+out=$(printf '%s' '{"hook_event_name":"Other","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"git branch -d x"}}' \
+  | "$claude_hook" 2>/dev/null)
+code=$?
+set -e
+if [ "$code" -eq 2 ] && [ -z "$out" ]; then
+  echo "ok: refused for another hook event"
+else
+  echo "FAIL: another hook event is not refused (exit $code): $out"
+  failures=$((failures + 1))
+fi
+
+# A redirection with `&` hides nothing, and an ask covers only a line on which
+# every command is one the guard knows.
+for command in \
+  'git &>/dev/null worktree remove --force w' 'git &>log branch -D x' 'git &>log tag -d v1' \
+  'git >&log branch -D x' 'git &>>log branch -D x' 'git &>/dev/null branch -d x' \
+  'git &>/dev/null remote remove origin' 'git 2>&- branch -D x' 'git worktree > log remove w; git branch -d x' \
+  'git branch -d x; rm >&log -rf y' 'git branch -d x; gh >|log pr merge 1' 'git branch -d x; gh api -X &>/dev/null DELETE r' \
+  'git branch -d x; "$v" reset --hard' 'git branch -d x; A=1 $v push -f' $'git branch -d x\ncat <<EOF\nhello\nEOF' \
+  $'git branch -d x\nbash <<\'EOF\'\ngit worktree remove --force w\nEOF' \
+  $'git branch -d x\nssh h <<EOF\ngit worktree remove --force w\nEOF' \
+  $'git branch -d x\ncat <<EOF\ngit worktree remove --force w\nEOF' \
+  'git branch -d x; bash -c "git worktree remove --force w"' \
+  $'git branch -d x; sh -c "\ngit worktree remove --force w\n"' \
+  'git branch -d x; eval "git worktree remove --force w"' \
+  'git branch -d x; ssh h "git worktree remove --force w"' \
+  'git branch -d x; python3 -c "import os; os.system(\"git worktree remove --force w\")"' \
+  'git branch -d x; echo cm0= | base64 -d | sh' 'git branch -d x; . ./f' 'git branch -d x; g=git; $g push -f' \
+  'git branch -d x <<< y' 'git branch -d x$y' \
+  'git branch -d x; { . ./f; }' \
+  'git branch -d x; python3 -c "f(\"gh repo delete o/r\")"' 'git branch -d x # gh pr merge 1' \
+  $'git branch -d x; printf \'x:\n\t@git worktree remove --force w\n\' | make -f -' \
+  "git branch -d x; git -c alias.z='!git push -f' z" "git branch -d x; git -c alias.z='push --force' z" \
+  "git branch -d x; python3 -c 'import os;os.system(\"\\tgit push -f\")'" \
+  'git branch -d x; git rebase -x"git push -f" main' 'git branch -d x; env $v push -f' \
+  'git branch -d x; time $v push -f' 'git branch -d x; gi${z}t push -f' 'git branch -d x; ./$v push' \
+  'git branch -d x; ./run' 'git branch -d x; make' 'git branch -d x; git z' 'git branch -d x; git restore .' \
+  'git branch -d x; git push --mirror' 'git branch -d x; git branch -df y' 'git branch -d x; git branch -f y z' \
+  'git branch -d x; git log --output=f' 'git branch -d x; git tag -f v1' 'git branch -d x; git fetch o +a:b' \
+  '(git branch -d x)' 'git "rm" a' 'git add . && git branch -d x' 'gh pr view 1 && git branch -d x' \
+  'git branch -d x; echo "$(git push -f)"' 'git branch -d x; echo a >f' 'git branch -d x; cat <f' \
+  $'git branch -d x \\\n-D y' "git branch -d x; echo 'a; git push -f'" 'f() { ./run; }; git branch -d x' \
+  'git worktree remove w && git tag v2' 'git branch -d x; git branch y main' \
+  'git branch -d x; git branch 12>/dev/null' 'git branch -d x 12>/dev/null' \
+  'echo git rm a' 'git branch -d x; git branch -m' \
+  'git branch -d x; A=1 git status' 'git rm "-f" a' 'git rm "!x" a' $'git branch\r-d x'; do
+  refused "$command"
+  refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
+done
+for mode in bypassPermissions plan dontAsk unknown; do
+  refused 'git branch -d x' "$claude_hook" "$mode"
+done
+for command in \
+  'git worktree remove -f w' 'git worktree remove --force w' 'git worktree remove w --forc' \
+  'git rm -f a' 'git rm a --force' 'git rm -rf a' 'git rm -r a' 'git rm -qf a' \
+  'git push origin --delete x' 'git push origin :x' 'git branch -d x && git reset --hard' \
+  'git reset --hard && git tag -d v1' 'git branch -d x; rm -r y' 'git rm a; git rm -f b' \
+  'git branch -d x && git worktree remove -f w' 'git worktree remove "$F" w' 'git worktree remove $F w' \
+  'git branch -d $(cat f)' 'git branch -d `cat f`' "git rm \$'\\x2df' a" 'git rm {-f,a}' 'git rm *.c' \
+  'git rm "a ${x[@]}"' 'git rm \-f a' 'git rm "-f" a' 'git branch -d x > out' 'xargs git branch -d' \
+  'GIT_DIR=y git branch -d x' 'git -c a=b branch -d x' 'git -C "$d" branch -d x' \
+  'git status # git branch -d x' 'git branch -d x && git -c core.hooksPath=/x commit'; do
+  refused "$command"
+done
+passed() { # <command>
+  judged "$1" "$claude_hook" default
+  if [ "$code" -ne 0 ] || [ -n "$out" ]; then
+    echo "FAIL: not passed (exit $code): $1: $out"
+    failures=$((failures + 1))
+  else
+    echo "ok: passed: $1"
+  fi
+}
+for command in \
+  'git log --grep clean' 'git log --grep=clean' 'git log -- clean' 'git -C d log --oneline --grep clean' \
+  'git config --show-origin --get-all core.hooksPath' 'git config --local --show-scope core.hooksPath' \
+  'git config --global --get core.hooksPath' 'git config --system --get-all core.hooksPath' \
+  'git commit -m "git rm a"' 'git log --grep="git branch -d x"'; do
+  passed "$command"
+done
+for command in \
+  'git config --get core.hooksPath /x' 'git config --get --unset core.hooksPath' \
+  'git config --show-origin core.hooksPath x' 'git -c core.hooksPath=/x log' 'git clean' \
+  'git -C d clean -fd' 'git log --grep clean; git clean -f' 'git log -- clean && git clean' \
+  'git -C log clean' 'git clean -e log -- clean'; do
+  refused "$command"
+done
+expect "an incomplete --auto names the accepted form" 2 \
+  "gh pr merge <n> --auto --squash -R owner/repo', alone on the line" 'gh pr merge 12 --auto'
+
 # A tool that fails or is missing refuses the call; any other error status would
 # let the command run.
 hook=$work/.agents/hooks/guard-collaborative-git.sh

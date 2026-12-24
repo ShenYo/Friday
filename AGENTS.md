@@ -137,10 +137,21 @@ Each step ends on the condition that says it is done.
 - **Pull requests are tested on ubuntu.** One that changes `payload/` (Markdown
   aside), `bin/`, `install.sh` or `macos.yml` also starts
   `tests (macos-latest)`, which GitHub does not require: wait for it before
-  arming auto-merge. If it failed, got no runner, or is still queued after an
-  hour, tell the owner, who decides whether to merge without it. Before
-  proposing a tag, check that the `macOS` run on that commit passed; report a
-  red one on `main` to the owner. For another change macOS may treat differently, one to `tests/` included, run
+  arming auto-merge. If it ran and failed, tell the owner, who decides whether to
+  merge without it. If no runner took it (the job ended `cancelled` with no
+  steps, and `gh run view <run-id> -R ShenYo/Friday` says it "was not acquired by
+  Runner"), re-run it once: `gh run rerun <run-id> --failed -R ShenYo/Friday`. If
+  that run gets none either, or a run is still queued after an hour, stop waiting:
+  cancel a queued run with `gh run cancel <run-id> -R ShenYo/Friday`, and judge
+  whether the job is needed. It is optional when every suite the change can affect
+  passed on a Mac at the same head; run the missing ones there. The skipped job
+  then does not count as a failed check in
+  [Draft-first pull requests](payload/.agents/docs/git-guideline/safety-boundary.md#draft-first-pull-requests):
+  finish the pull request, and say in its closing comment that the job was skipped
+  and why. Where the suites cannot be run,
+  tell the owner. Before proposing a tag, check that the `macOS` run on that
+  commit passed; report a red one on `main` to the owner. For another change
+  macOS may treat differently, one to `tests/` included, run
   `gh workflow run macos.yml -R ShenYo/Friday --ref <branch>`. A new suite in
   `tests/` also goes in the list in `ci.yml`.
 - **Auto-merge follows the shipped rule.** Here, as in every consumer, an

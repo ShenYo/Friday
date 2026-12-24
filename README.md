@@ -65,9 +65,9 @@ describes the present.
 | Personal skills or preferences | Keep personal scope personal | Keep them in your personal layer; do not promote them into Friday. |
 | Project-specific policy or checks | Preserve consumer ownership | Add a consumer overlay after reviewing the shared baseline. |
 
-## Status (2026-12-24)
+## Status (2026-12-25)
 
-> **中文摘要**：managed core 現為二十五檔，最新 release 是 v1.11.0（2026-12-24）：consumer 用 `friday-check` 與
+> **中文摘要**：managed core 現為二十五檔，最新 release 是 v1.11.0（2026-12-25）：consumer 用 `friday-check` 與
 > `friday-sync` 自己檢查並取得 release，不再定時檢查；guard 與 `pre-commit` 也補上幾種漏看的情況。每個 consumer 在自己的
 > `.friday-lock.json` 記錄上次同步的 release；release 改了 managed-core 檔案時，`friday-propagate` 會在落後的 consumer 各開一個 sync PR。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
@@ -80,7 +80,7 @@ In place:
   `.agents/hooks/guard-protected-paths.sh` the 16th, `github-pr-verify` the 17th, `.agents/bin/check-auto-merge` the 18th, `.agents/docs/dispatch.md` the 19th, `.agents/hooks/agy-pretool-adapter.sh` the 20th, and `.agents/model-routing.md`, `.agents/skills/git/github-pr-verify/agents/openai.yaml` and `.github/workflows/secret-scan.yml` the 21st to 23rd. `.agents/bin/friday-check` and `.agents/bin/friday-sync`, the 24th and 25th, let a consumer check for a release and take it.
 - Released as `v1.0.0` and `v1.0.1` (2026-10-25), then `v1.1.0` and `v1.1.1`
   (2026-10-26), `v1.1.2` (2026-11-03), `v1.1.3` (2026-11-04), `v1.1.4`
-  (2026-11-10), `v1.2.0` (2026-11-11), `v1.3.0` (2026-11-13), `v1.4.0` (2026-11-22), `v1.5.0` (2026-11-25), `v1.6.0` (2026-11-27), `v1.7.0` (2026-12-08), `v1.8.0` (2026-12-18), `v1.9.0` (2026-12-23), `v1.10.0` (2026-12-23) and `v1.11.0` (2026-12-24): `v1.1.0` brought `.agents/bin/setup.sh`, the `CLAUDE.md` seed and
+  (2026-11-10), `v1.2.0` (2026-11-11), `v1.3.0` (2026-11-13), `v1.4.0` (2026-11-22), `v1.5.0` (2026-11-25), `v1.6.0` (2026-11-27), `v1.7.0` (2026-12-08), `v1.8.0` (2026-12-18), `v1.9.0` (2026-12-23), `v1.10.0` (2026-12-23) and `v1.11.0` (2026-12-25): `v1.1.0` brought `.agents/bin/setup.sh`, the `CLAUDE.md` seed and
   release-based install (`install.sh` installs a release, not the checkout). Consumers receive the managed core only as a release
   (see [Releases](./docs/releases.md#releases)). `v1.2.0` brought the
   protected-paths guard and `github-pr-verify` into the managed core. `v1.3.0` made that guard follow `cd` and `pushd` in a Bash command.

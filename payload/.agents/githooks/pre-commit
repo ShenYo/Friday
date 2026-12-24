@@ -72,8 +72,10 @@ git rev-parse --git-dir >/dev/null 2>&1 \
 # --text defeats two evasions: a NUL byte anywhere in the file, and a
 # `-diff` gitattribute, both of which otherwise produce no + lines to scan.
 # ACMRT keeps renames and type changes, which a filter of d alone dropped.
-staged_diff=$(git diff --cached --no-color --text --diff-filter=ACMRT -U0 \
-  --src-prefix=a/ --dst-prefix=b/ 2>/dev/null) \
+# --no-ext-diff and --no-textconv: a tool from diff.external, GIT_EXTERNAL_DIFF
+# or a diff driver would replace Git's output, and with it the + lines.
+staged_diff=$(git diff --cached --no-color --text --no-ext-diff --no-textconv \
+  --diff-filter=ACMRT -U0 --src-prefix=a/ --dst-prefix=b/ 2>/dev/null) \
   || refuse "unable to read the staged diff (failing closed)"
 
 # This file is the rule table, so its own added lines are patterns by
@@ -113,11 +115,15 @@ esac
 # The marker is deliberately per-line and must be justified where it appears.
 # It is not a file-level or directory-level opt-out.
 added=$(printf '%s\n' "$staged_diff" | awk -v self_rel="$self_rel" '
+    # Inside a hunk every added line is content, also one that starts with "++ "
+    # and so reads "+++ " here.
     # The whole header after "+++ ", not $2: Git does not quote a plain space,
     # so a path like ".agents/githooks/pre-commit notes" collapsed onto the
     # exempt path under a whitespace split and skipped the entire file.
-    /^\+\+\+ / { f = substr($0, 5); sub(/^b\//, "", f); skip = (self_rel != "" && f == self_rel); next }
-    /^\+/ && $0 !~ /^\+\+\+/ {
+    /^diff --git / { hunk = 0 }
+    /^@@ / { hunk = 1 }
+    !hunk && /^\+\+\+ / { f = substr($0, 5); sub(/^b\//, "", f); skip = (self_rel != "" && f == self_rel); next }
+    hunk && /^\+/ {
       if (skip) next
       if (index($0, "secret-scan:allow") > 0) next
       print
@@ -143,8 +149,10 @@ added=$stripped_added
 where_of() {
   local pat=$1
   printf '%s\n' "$staged_diff" | awk -v pat="$pat" -v self_rel="$self_rel" '
-      /^\+\+\+ / { f = substr($0, 5); sub(/^b\//, "", f); skip = (self_rel != "" && f == self_rel); next }
-      /^\+/ && $0 !~ /^\+\+\+/ {
+      /^diff --git / { hunk = 0 }
+      /^@@ / { hunk = 1 }
+      !hunk && /^\+\+\+ / { f = substr($0, 5); sub(/^b\//, "", f); skip = (self_rel != "" && f == self_rel); next }
+      hunk && /^\+/ {
         if (skip) next
         if (index($0, "secret-scan:allow") > 0) next
         if (tolower($0) ~ tolower(pat)) print f

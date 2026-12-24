@@ -165,5 +165,85 @@ else
     env TMPDIR=/private/tmp sandbox-exec -p "$no_temp"
 fi
 
+# A tool that replaces Git's diff, and here prints nothing, must not blind the
+# scan (#149). `true` is that tool.
+blinded() { # <repo> <label> [command prefix...]; the setting is already made
+  local label=$2
+  shift 2
+  echo plain > notes
+  git add notes
+  expect "an ordinary commit passes with $label" 0 "" "$@"
+  printf 'password = "%s%s"\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up
+  git add settings
+  expect "a staged secret is refused with $label" 1 "look like they carry a secret" "$@"
+}
+new_repo external
+git config diff.external true
+blinded external "diff.external set"
+
+new_repo external-env
+blinded external-env "GIT_EXTERNAL_DIFF set" env GIT_EXTERNAL_DIFF=true
+
+new_repo textconv
+git config diff.blind.textconv true
+echo '* diff=blind' > .gitattributes
+blinded textconv "a textconv driver"
+
+new_repo driver
+git config diff.blind.command true
+echo '* diff=blind' > .gitattributes
+blinded driver "a diff driver command"
+
+# Git shows no lines of a file it takes for binary, unless --text is given.
+new_repo binary
+printf 'password = "%s%s"\n\0\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up
+git add settings
+expect "a staged secret in a file with a NUL byte is refused" 1 "settings"
+
+new_repo no-diff
+echo '* -diff' > .gitattributes
+printf 'password = "%s%s"\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up
+git add .gitattributes settings
+expect "a staged secret in a file with the -diff attribute is refused" 1 "settings"
+
+# A line of content that looks like a file header is still content.
+new_repo plus
+printf '++ password = "%s%s"\n' abcdefghij klmnopqrstuvwx > settings # secret-scan:allow, made up
+git add settings
+expect "a staged secret on a line that starts with ++ is refused" 1 "settings"
+
+# The rule file is exempt, and the file after it in the diff is not.
+new_repo exempt-first
+real_hook=$hook
+hook=.agents/githooks/pre-commit
+mkdir -p .agents/githooks
+cp "$real_hook" "$hook"
+git add .agents
+expect "the rule file itself can be committed" 0 ""
+printf 'password = "%s%s"\n' abcdefghij klmnopqrstuvwx > zz-settings # secret-scan:allow, made up
+git add zz-settings
+expect "a staged secret after the rule file is refused" 1 "zz-settings"
+hook=$real_hook
+
+# commit-msg counts the changed lines to ask for a body. Under
+# diff.renames=copies a copied file must still count.
+hook=$root/payload/.agents/githooks/commit-msg
+new_repo copy-count
+git config diff.renames copies
+seq 1 100 > source
+commit_all
+echo 'chore: add a second list' > "$work/message"
+message() { "$1" "$work/message"; } # run takes the hook as the last word
+echo 101 >> source
+git add source
+expect "an ordinary commit needs no body with diff.renames=copies" 0 "" message
+cp source copy
+git add copy
+expect "a copied file counts toward the body rule" 1 "with no body" message
+git reset -q --hard
+git config diff.renames false
+git mv source moved
+expect "a renamed file needs no body with diff.renames=false" 0 "" message
+
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"

@@ -235,7 +235,7 @@ target and command, then ask the user to run it directly.
 | --- | --- |
 | History rewriting | force push, including `--force-with-lease`; `git reset --hard`; any history rewrite of a pushed branch |
 | Discarding local work | `git clean`; `git stash clear` and `git stash drop`; `git worktree remove`; `git restore` and `git checkout -- <path>` over uncommitted changes |
-| Deleting refs | deleting a local or remote branch (`git branch -d`, `-D`, `git push --delete`, `git push <remote> :<ref>`); deleting a tag locally or remotely |
+| Deleting refs | deleting a local or remote branch (`git branch -d`, `-D`, `git push --delete`, `git push <remote> :<ref>`, `git push --mirror`); deleting a tag locally or remotely |
 | Deleting files | recursive deletion (`rm -r*`, `find -delete`); `git rm`; patch-based deletion, including Codex `apply_patch` deletion |
 | Detaching a remote | removing or rewriting a Git remote URL |
 | Destroying remote state | deleting a GitHub repository or a GitHub Release (`gh release delete`); a GitHub API `DELETE` request |
@@ -248,6 +248,13 @@ Before calling one, the agent states the intent, why it is needed and what it
 checked; before `git worktree remove`, it lists the worktree's ignored files
 (`git -C <worktree> status --short --ignored`), which go with it and which Git
 cannot restore. Everywhere else, Codex and `agy` included, the person runs it.
+
+The guard cannot see whether a file has uncommitted changes, so it refuses
+`git restore <path>` and `git checkout [<commit>] -- <path>` always, and
+`git checkout` with a path that starts with a dot. A `git checkout … --` that
+`xargs` completes counts as well. `git restore --staged <path>` only unstages and
+stays free, and so do `--ours` and `--theirs`, which settle a conflict. To read
+an older version, use `git show <commit>:<path>`.
 
 Deleting a merged branch is routine housekeeping and still sits here, because
 an agent cannot reliably tell a merged branch from one that only looks merged,
@@ -371,11 +378,12 @@ probing the guard directly; treat every row here as instruction-only, and do
 not assume a rule has machinery behind it because it appears in a table above.
 
 - **Local prohibitions, in some spelling.** The guard matches command shapes,
-  not operations. `git restore`, `git checkout -- <path>` and
-  `git update-ref -d` reach a prohibited outcome locally
-  without matching a pattern, and plumbing equivalents of a blocked porcelain
-  command generally do too. What leaves the machine is covered by `pre-push`
-  below; what stays local is not.
+  not operations. `git update-ref -d`, `git checkout <path>` without `--`,
+  which reads like a branch name, a path given another way or beside `--ours` or
+  `--theirs`, a forced checkout or switch and an abbreviated option reach a
+  prohibited outcome locally without matching a pattern, and plumbing
+  equivalents of a blocked porcelain command generally do too. What leaves the
+  machine is covered by `pre-push` below; what stays local is not.
 - **`gh` reached by an unusual spelling.** A path prefix, `\gh` and a quoted
   `gh` are now refused for every merge or arming form, and a `gh api` call
   that names `enablePullRequestAutoMerge`, `mergePullRequest` or a
@@ -391,13 +399,20 @@ not assume a rule has machinery behind it because it appears in a table above.
 - **Words the guard cannot read.** A variable, brace expansion or ANSI-C escape
   that stands for a word (`git $SUB --hard`, `git re{set,} --hard`,
   `$'--\x68ard'`); a variable or substitution standing for the subcommand
-  words of `gh`; a redirection between the words
-  (`git reset >log --hard`, `gh -R o/r 2>/dev/null pr merge 12`); a quoted
-  value of a `gh` flag that holds both an expansion and a space
-  (`gh "$A $B" pr merge 12`).
+  words of `gh`; a quoted value of a `gh` flag that holds both an expansion and
+  a space (`gh "$A $B" pr merge 12`). A dashed program such as `git-push`, or a
+  variable in the place of `git`, is read as `git` only at the start of a
+  command, not after another program or its options; the variable, only before a
+  few words, such as `push`, that other programs hardly use.
 - **A command handed over as text.** `bash -c "…"`, `eval "…"`, `ssh host "…"`,
   and a heredoc fed to a shell (`bash <<EOF`, `cat <<EOF | bash`), where the
-  line is wrapped or quoted again (`(git reset --hard)` in the body).
+  line is wrapped or quoted again (`(git reset --hard)` in the body). In a
+  heredoc body the rules on `git restore` and `git checkout` do not apply at all.
+  The text given to `git -c alias.<name>=`, `git rebase --exec` and
+  `git submodule foreach` is read, but not a text with a blank that is quoted
+  again inside it, an alias of a single word or one that needs the words after
+  it, an alias that is or gets into the configuration, or text given to another
+  Git command.
 - **What follows some constructs may go unread.** A `case` inside a quoted
   `$(…)` (`"$(case a in a) git reset --hard;; esac)"`), a heredoc inside the
   `$(…)` of another heredoc's body, `$((cat <<'E' … ) | cat)`, `$[1<<2]` and a
@@ -415,10 +430,13 @@ not assume a rule has machinery behind it because it appears in a table above.
   installer runs no commit-time hook at all until someone re-runs it. Plumbing
   (`git commit-tree`), `cherry-pick`, and server-side commits through the API
   bypass them by construction.
-- **Refs that `git push --mirror` deletes.** Git does not tell `pre-push` about
-  them, and the guard has no pattern for the flag, so a mirror push can delete
-  remote refs, the default branch included. A mirror push that rewrites a branch
-  is still refused. The server-side ruleset protects the default branch.
+- **Refs that a mirror push deletes, where the command does not say so.** The
+  guard refuses `git push --mirror` and `git -c remote.<name>.mirror=true push`.
+  Where the configuration holds `remote.<name>.mirror`, as in a clone made with
+  `git clone --mirror`, or gets it another way than `-c`, a plain `git push`
+  deletes remote refs too, and Git does not tell `pre-push` about them. A mirror
+  push that rewrites a branch is still refused. The server-side ruleset protects
+  the default branch.
 - **The self-approval rule, as described above.**
 
 The honest summary is that the guard is a best-effort tripwire against the

@@ -177,6 +177,7 @@ blocked_patterns=(
   "git[[:space:]][^;|&]*reset[[:space:]]+--hard([[:space:];|&]|\$)"
   "git[[:space:]]([^;|&]*[[:space:]])?clean([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*push[^;|&]*(--delete|-d)([=[:space:];|&]|\$)"
+  "git[[:space:]]([^;|&]*[[:space:]])?push[[:space:]]([^;|&]*[[:space:]])?--mirror([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*push[[:space:]][^;|&]*[[:space:]]:[^[:space:];|&]+([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*stash[[:space:]]+(clear|drop)([[:space:];|&]|\$)"
   "(^|[[:space:];|&])find[[:space:]][^;|&]*-delete([[:space:];|&]|\$)"
@@ -336,7 +337,9 @@ split_program='
 # Writes each command of a shell text on its own line, at any depth: a quoted
 # word without a blank is written plain, a quoted text with one as QUOTED, a
 # substitution as -x in the word that holds it, a comment or the body of a
-# heredoc not at all. Types: c command, a arithmetic, l array, q double quotes,
+# heredoc not at all. With texts set, a quoted text that git runs as a command
+# (an alias given with -c, rebase --exec, submodule foreach) is also written on
+# a line of its own. Types: c command, a arithmetic, l array, q double quotes,
 # s single quotes, e $ quotes, h the body of an unquoted heredoc.
 function push(t, cl) { d++; type[d] = t; close_[d] = cl; n[d] = 0; tail[d] = ""; blank[d] = 0; par[d] = 0; brace[d] = 0; keep[d] = "" }
 # A frame keeps its text in chunks: one string that grows would be quadratic.
@@ -347,16 +350,53 @@ function lit(x) {  # text taken literally: it can end no word and no command
     keep[d] = "/" substr(x, RSTART, RLENGTH)
   }
   if (x ~ /[ \t]/) blank[d] = 1
-  else if (index(";|&<>()\047\"`#\\", x)) x = "_"
+  else if (type[d] !~ /[qse]/) x = plain(x)  # a quoted one waits for pop()
   add(x)
+}
+function plain(x) { gsub(/[;|&<>()\047"`#\\\n]/, "_", x); return x }
+function run_out(x,   c) {  # prints x; a text quoted inside it as the walk would
+  while (inner == "\047" ? match(x, /\047/) : match(x, /\\.|["\047]/)) {
+    c = substr(x, RSTART, RLENGTH)
+    if (length(c) > 1 || inner != "" && c != inner) {
+      run_part(substr(x, 1, RSTART + RLENGTH - 1))
+    } else {
+      run_part(substr(x, 1, RSTART - 1))
+      if (inner == "") inner = c; else run_end(1)
+    }
+    x = substr(x, RSTART + RLENGTH)
+  }
+  run_part(x)
+}
+function run_part(x) {
+  if (inner == "") { printf "%s", x; return }
+  held[++helds] = x
+  if (x ~ /[ \t]/) wide = 1
+}
+function run_end(closed,   i) {  # a quote that is never closed hides nothing
+  if (closed && wide) printf "QUOTED"
+  else for (i = 1; i <= helds; i++) printf "%s", closed ? plain(held[i]) : held[i]
+  inner = ""; helds = 0; wide = 0
+}
+function run_text(   p, i) {  # the frame above d is a quoted text with a blank
+  p = (n[d] ? piece[d, n[d]] : "") tail[d]
+  if (!index(p, "rebase") && !index(p, "foreach") && !index(p, "-c")) return
+  sub(/^.*[;|&\n]/, "", p)
+  if (p !~ /(^|[^A-Za-z0-9_-])git[ \t]/) return
+  piece[d + 1, ++n[d + 1]] = tail[d + 1]; tail[d + 1] = ""
+  if (p ~ /[ \t]-c[ \t]*$/ && sub(/^alias\.[^=]*=/, "", piece[d + 1, 1]) || p ~ /[ \t]-c[ \t]*alias\.[^= \t]*=$/) {
+    if (!sub(/^!/, "", piece[d + 1, 1])) printf "git "
+  } else if (p !~ /[ \t]rebase[ \t](.*[ \t])?(-[a-z]*x|--exec)[= \t]*$/ && p !~ /[ \t]submodule[ \t](.*[ \t])?foreach[ \t]/) return
+  for (i = 1; i <= n[d + 1]; i++) run_out(piece[d + 1, i])
+  run_end(0)
+  printf "\n"
 }
 function flush(   i) { for (i = 1; i <= n[d]; i++) printf "%s", piece[d, i]; printf "%s\n", tail[d]; n[d] = 0; tail[d] = "" }
 function pop(   i, t) {
   t = type[d]
   if (t == "q" || t == "s" || t == "e") {
     d--
-    if (blank[d + 1]) add("QUOTED" keep[d + 1])
-    else { for (i = 1; i <= n[d + 1]; i++) add(piece[d + 1, i]); add(tail[d + 1]) }
+    if (blank[d + 1]) { if (texts) run_text(); add("QUOTED" keep[d + 1]) }
+    else { for (i = 1; i <= n[d + 1]; i++) add(plain(piece[d + 1, i])); add(plain(tail[d + 1])) }
     return
   }
   if (t == "c" || t == "a") flush()
@@ -494,7 +534,7 @@ $0 != "\001\001" { ch[++len] = $0; next }
   len = 0
   if (joined) next
   t = type[d]
-  if (t == "q" || t == "s" || t == "e") add("_")
+  if (t == "q" || t == "s" || t == "e") add("\n")
   else if (t == "c" || t == "a" || t == "l") {
     add("\n")
     if (t == "c" && hn > 0 && hi == 0) { hi = 1; if (quoted[1]) skipping = 1; else push("h", "") }
@@ -505,19 +545,28 @@ END { while (d > 0) pop() }
 '
 export LC_ALL=C
 # A command in which no quote, escape or line break can be hiding git, gh, rm or
-# find has nothing this part could add, so it is not walked.
+# find has nothing this part could add, so it is not walked, unless a variable may
+# stand for git: then it also holds a git word and what makes that one refused.
 bare=$(printf '%s' "$command" | tr -d '"\\\\$\n'"'") \
   || block "cannot read the command; refusing it."
-[[ $bare =~ git|GIT|gh|rm|find ]] || exit 0
+if ! [[ $bare =~ git|GIT|gh|rm|find ]]; then
+  [[ $command =~ \$ ]] || exit 0
+  status=0
+  grep -Eq '(push|reset|stash|worktree|branch)[^;|&]*[[:space:]](-[[:alpha:]]*[dDf]|--(force|hard|delete|mirror|no-verify)|:|drop|clear|remove)' \
+    < <(printf '%s\n' "$bare") || status=$?
+  [ "$status" -ne 1 ] || exit 0
+fi
 # sed puts each character that means something to the shell on a line of its own,
 # and ends each line of the command with two \001, so awk need not walk a long
 # word character by character.
+texts=''
+if [[ $bare =~ rebase|foreach|alias ]]; then texts=1; fi
 special=$'[\\\\\'"$()}`<>#;|&\001]'
 split_copy=$(printf '%s\n' "$command" \
   | sed -e "s/$special/\\
 &\\
 /g" -e $'s/$/\\\n\001\001/' \
-  | awk "$split_program") \
+  | awk -v texts="$texts" "$split_program") \
   || block "cannot split the command; refusing it."
 check_gh_raw "$split_copy"
 # The rm rule above reads the first `rm` only, so the copy gets it as a pattern:
@@ -529,7 +578,8 @@ rm_word='([^-[:space:];|&][^[:space:];|&]*|-[^-[:space:];|&][^[:space:];|&]*|--[
 word='[^[:space:];|&]'
 git_value_flag='(-[cC]|--git-dir|--work-tree|--namespace|--config-env|--attr-source)'
 git_redirect='[0-9&]*[<>]+&?[[:space:]]*[^[:space:];|&<>]+'
-git_global="(^|[^[:alnum:]_-])git([[:space:]]+(${git_value_flag}[[:space:]]+${word}+|[-\$]${word}*|QUOTED${word}*|${git_redirect}))*[[:space:]]+"
+git_options="([[:space:]]+(${git_value_flag}[[:space:]]+${word}+|[-\$]${word}*|QUOTED${word}*|${git_redirect}))*"
+git_global="(^|[^[:alnum:]_-])git${git_options}[[:space:]]+"
 rest='([[:space:]][^;|&]*)?[[:space:]]'
 end='([[:space:];|&]|$)'
 hooks_path='[cC][oO][rR][eE]\.[hH][oO][oO][kK][sS][pP][aA][tT][hH]'
@@ -540,6 +590,8 @@ split_patterns=(
   "${raw_patterns[2]}"
   "${git_global}push${rest}(--force-with-lease|--force|-f)(=|[[:space:];|&]|\$)"
   "${git_global}push${rest}(--delete|-d)(=|[[:space:];|&]|\$)"
+  "${git_global}push${rest}--mirror${end}"
+  "${git_global%'[[:space:]]+'}[[:space:]]+-c[[:space:]]*[rR][eE][mM][oO][tT][eE]\.${word}+\.[mM][iI][rR][rR][oO][rR](=([tT][rR][uU][eE]|[yY][eE][sS]|[oO][nN]|[1-9][0-9]*))?${git_options}[[:space:]]+push${end}"
   "${git_global}push${rest}:${word}+${end}"
   "${git_global}(commit|push)${rest}--no-verify${end}"
   "${git_global}commit${rest}-[A-Za-z]*n[A-Za-z]*${end}"
@@ -556,13 +608,72 @@ split_args=()
 for pattern in "${split_patterns[@]}"; do
   split_args+=(-e "$pattern")
 done
-status=0
-grep -Eq "${split_args[@]}" < <(printf '%s\n' "$split_copy") || status=$?
-case $status in
-  0) block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly." ;;
-  1) ;;
-  *) block "cannot search the command; refusing it." ;;
-esac
+# A third copy says the same more plainly: no redirection, so that none cuts a
+# command or separates its words; and where a command starts, a dashed program
+# such as git-push, or a variable before a word that is hardly any other
+# program's, reads as git.
+command_start='(^|[;|&{!])[[:space:]]*((env|command|exec|time|nohup|sudo|if|elif|then|else|while|until|do|[[:alpha:]_][[:alnum:]_]*=[^[:space:];|&]*)[[:space:]]+)*'
+variable='\$([[:alpha:]_][[:alnum:]_]*|\{[[:alpha:]_][^{}[:space:]]*\})'
+plain_copy=$split_copy
+if [[ $plain_copy =~ [\<\>] ]]; then
+  plain_copy=$(printf '%s\n' "$plain_copy" | sed -E \
+    -e 's/(^|[[:space:]])[0-9]+([<>])/\1\2/g' \
+    -e 's/(&>>?|<>|<<<|>>|>\||[<>]&|[<>])[[:space:]]*[^[:space:];|&<>]*/ /g') \
+    || block "cannot read the command; refusing it."
+fi
+git_word='(branch|checkout|clean|commit|config|push|remote|reset|restore|rm|stash|tag|worktree)'
+if [[ $plain_copy =~ git-$git_word ]]; then
+  plain_copy=$(printf '%s\n' "$plain_copy" \
+    | sed -E "s#${command_start}([^[:space:];|&]*/)?git-${git_word}([[:space:];|&]|\$)#\\1 git \\5\\6#g") \
+    || block "cannot read the command; refusing it."
+fi
+if [[ $plain_copy =~ \$ ]]; then
+  plain_copy=$(printf '%s\n' "$plain_copy" \
+    | sed -E "s#${command_start}${variable}(${git_options}[[:space:]]+(push|reset|stash|worktree|branch)[[:space:]])#\\1 git\\5#g") \
+    || block "cannot read the command; refusing it."
+fi
+search_copy() {  # <text>
+  local status=0
+  grep -Eq "${split_args[@]}" < <(printf '%s\n' "$1") || status=$?
+  case $status in
+    0) block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly." ;;
+    1) ;;
+    *) block "cannot search the command; refusing it." ;;
+  esac
+}
+search_copy "$split_copy"
+if [ "$plain_copy" != "$split_copy" ]; then
+  search_copy "$plain_copy"
+  if [[ $plain_copy =~ gh ]]; then check_gh_raw "$plain_copy"; fi
+fi
+
+# Overwriting files in the working tree loses what is not committed, and the
+# guard cannot see whether anything is. `git restore` does it unless it names
+# --staged and not --worktree. `git checkout` does it when it is given a path:
+# after `--`, or as a word with a leading dot, which no branch name has; xargs adds
+# the paths after a `--` that ends the command. Naming a side of a conflict stays
+# free.
+if [[ $plain_copy =~ restore|checkout ]]; then
+  # A word that is not --worktree or a cluster with W: what follows -s is its
+  # value, and -x_ stands for a substitution.
+  no_worktree='([^-[:space:]][^[:space:]]*|-x_[^[:space:]]*|-[Smpq]*(s[^[:space:]]*)?|--([^w[:space:]][^[:space:]]*)?)'
+  status=0
+  discards=$(grep -Eo \
+    -e "${git_global}(restore([[:space:]][^;|&]*)?|checkout${rest}(--[[:space:]]+${word}|\.)[^;|&]*)" \
+    -e "(^|[^[:alnum:]_-])xargs([[:space:]][^;|&]*)?${git_global}checkout${rest}--[[:space:]]*([;|&]|\$)" \
+    < <(printf '%s\n' "$plain_copy")) || status=$?
+  [ "$status" -le 1 ] || block "cannot search the command; refusing it."
+  if [ -n "$discards" ]; then
+    status=0
+    grep -Evq \
+      -e "restore([[:space:]]+${no_worktree})*[[:space:]]+(--st[aged]*|-[mpq]*S[Smpq]*(s[^[:space:]]*)?)([[:space:]]+${no_worktree})*[[:space:]]*\$" \
+      -e "restore[[:space:]]+(-h|--help)[[:space:]]*\$" \
+      -e "(restore|checkout)[[:space:]](.*[[:space:]])?--(ours|theirs)[[:space:]]" \
+      < <(printf '%s\n' "$discards") || status=$?
+    [ "$status" -eq 1 ] \
+      || block "'$command' would overwrite uncommitted changes, which is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
+  fi
+fi
 if [[ $split_copy =~ gh ]]; then
   check_gh_rewritten "$split_copy"
 fi
@@ -570,23 +681,19 @@ fi
 # Every refusal has been judged. What is left is what Git can undo.
 named() { printf '%s' "git[[:space:]]([^;|&]*[[:space:]])?$1([[:space:]]|\$)"; }
 candidate_patterns=(
-  -e "$(named 'branch[[:space:]]+(-[dD]|--delete)')"
+  -e "${git_global}branch${rest}(-[afilqrv]*[dD][afilqrvdD]*|--delete)${end}"
   -e "$(named 'tag[[:space:]]+(-d|--delete)')"
   -e "$(named 'worktree[[:space:]]+remove')"
   -e "$(named 'remote[[:space:]]+(remove|set-url)')"
   -e "${git_global}rm${end}"
   -e "${git_global}remote([[:space:]]+(-v|--verbose))*[[:space:]]+(remove|rm|set-url)${end}"
 )
-# The `&` or `|` of a redirection ends no command, so it goes before the text is
-# cut there.
-# One digit: zsh reads more of them as a word.
+# The `&` of a redirection ends no command, so it goes before the typed text is cut
+# there. One digit: zsh reads more of them as a word.
 harmless='([0-9]?>&[0-9]+|[0-9]?[<>]&-|(&|[0-9]?)>>?[[:space:]]*/dev/null)'
-segments=$(printf '%s\n' "$split_copy" \
-  | sed -E -e "s#(${harmless}[[:space:]]*)+([;|&)]|\$)# \\4#g" \
-    -e 's/&>>?/>/g' -e 's/>&/>/g' -e 's/<&/</g' -e 's/>\|/>/g' \
-  | tr ';|&' '\n\n\n') || block "cannot read the command; refusing it."
+segments=$(printf '%s\n' "$plain_copy" | tr ';|&' '\n\n\n') || block "cannot read the command; refusing it."
 status=0
-candidates=$(grep -E "${candidate_patterns[@]}" < <(printf '%s\n' "$segments")) || status=$?
+grep -Eq "${candidate_patterns[@]}" < <(printf '%s\n' "$segments") || status=$?
 [ "$status" -le 1 ] || block "cannot search the command; refusing it."
 if [ "$status" -eq 1 ] && ! "$recoverable"; then
   exit 0
@@ -613,7 +720,7 @@ b=$'[ \t]'
 value="([[:alnum:]_./@:~][][:alnum:]_./@:~%+,=*?-]*|\"[^]\"\$\`\\!-][^\"\$\`\\!]*\"|'[^'-][^']*')"
 git_plain="^${b}*git(${b}+(--no-pager|-C${b}+${value}))*${b}+"
 forms=(
-  'delete a local branch' "branch(${b}+(-[rq]|--remotes|--quiet))*${b}+(-[dD]|--delete)(${b}+(-[dDrq]|--delete|--remotes|--quiet|--|${value}))+"
+  'delete a local branch' "branch(${b}+(-[rq]|--remotes|--quiet))*${b}+(-[qr]*[dD][dDrq]*|--delete)(${b}+(-[dDrq]+|--delete|--remotes|--quiet|--|${value}))+"
   'delete a local tag' "tag${b}+(-d|--delete)(${b}+(--|${value}))+"
   'remove a worktree (its ignored files go too, and Git cannot restore them)' "worktree${b}+remove(${b}+(--|${value}))+"
   'remove tracked files' "rm(${b}+(--cached|--quiet|--dry-run|--ignore-unmatch|-[qn]|--|${value}))+"

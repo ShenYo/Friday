@@ -1041,6 +1041,17 @@ expect_deny "denies symlink resolving to physical path ending in newline (write)
   "$(agy_run_payload_with_cwd "$nl_phys" "echo x > ../CLAUDE.md" '"slink"')" \
   "control characters"
 
+# agy cannot ask the person, so what Git can undo stays refused, and no ask
+# reaches the adapter, which would pass it.
+ask_repo="$root/ask-repo"
+make_repo "$ask_repo"
+for recoverable in 'git branch -d x' 'git tag -d v1' 'git worktree remove w' 'git rm a' \
+  'git remote remove origin' 'git remote rm origin' 'git remote set-url origin u'; do
+  expect_deny "denies what Claude Code would ask: $recoverable" "$ask_repo/.agents" \
+    "$(agy_run_payload "$ask_repo" "$recoverable")" \
+    "permanently agent-prohibited"
+done
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

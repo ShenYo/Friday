@@ -11,7 +11,7 @@ runs before every Bash tool call and refuses:
 
 - `git push --force` / `--force-with-lease`, `reset --hard`, `clean`,
   `branch -D`, `stash clear|drop`, `worktree remove`,
-  `remote remove|set-url`
+  `remote remove|set-url`, `git rm`
 - `find … -delete`, `gh repo delete`, `gh release delete|delete-asset`,
   `gh api -X DELETE`, with or without `gh` flags such as `-R` before or between
   the subcommand words (spellings that still pass are listed under
@@ -20,6 +20,22 @@ runs before every Bash tool call and refuses:
   `--` cannot smuggle one past
 
 An agent that hits one is told to ask the user to run the command themselves.
+
+In Claude Code, what Git can undo asks you in a permission prompt instead: `git
+branch -d|-D`, `git tag -d`, `git worktree remove` without force, `git rm` without `-f`/`--force` and without `-r`,
+and `git remote set-url|remove|rm`. The guard knows Claude Code by the path its
+launcher runs (`.claude/hooks/`) and by the payload, and asks only in the
+`default`, `acceptEdits` and `auto` permission modes; in `plan`, `dontAsk`,
+`bypassPermissions` or an unknown mode it refuses. It asks only when it can read
+the whole line: every command on it is one of these, written plainly, or one of
+a short list that changes nothing (`cd`, `pwd`, `true`, `echo`, `cat`, `head`,
+`tail`, `wc`, and `git status`, `git log --oneline`, `git worktree list`,
+`git branch` and `git remote` as listings). So the prompt names every change the
+line makes. Anything else beside such a command is refused: another command, a
+variable (but `$?` after `echo`) or substitution, a group, a comment, a heredoc, a redirection to a
+file, a forced, recursive or abbreviated option. The agent then runs that Git
+command on its own line.
+Codex and `agy` refuse all of these.
 Claude Code Bash and Codex Bash/`apply_patch` receive static project wiring to
 the shared guard. Codex runtime behavior was measured on codex-cli 0.166.0 in
 reviewed, disposable synthetic hook fixtures, not in a full payload installation

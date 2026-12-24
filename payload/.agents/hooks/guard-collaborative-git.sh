@@ -595,7 +595,7 @@ split_patterns=(
   "${git_global}push${rest}:${word}+${end}"
   "${git_global}(commit|push)${rest}--no-verify${end}"
   "${git_global}commit${rest}-[A-Za-z]*n[A-Za-z]*${end}"
-  "${git_global}reset[[:space:]]+--hard${end}"
+  "${git_global}reset${rest}--hard${end}"
   "${git_global}clean${end}"
   "${git_global}stash[[:space:]]+(clear|drop)${end}"
   "(^|[[:space:];|&])find[[:space:]][^;|&]*-delete${end}"
@@ -683,6 +683,7 @@ named() { printf '%s' "git[[:space:]]([^;|&]*[[:space:]])?$1([[:space:]]|\$)"; }
 candidate_patterns=(
   -e "${git_global}branch${rest}(-[afilqrv]*[dD][afilqrvdD]*|--delete)${end}"
   -e "$(named 'tag[[:space:]]+(-d|--delete)')"
+  -e "${git_global}tag([[:space:]]+[^-[:space:]]${word}*)+[[:space:]]+(-d|--delete)${end}"
   -e "$(named 'worktree[[:space:]]+remove')"
   -e "$(named 'remote[[:space:]]+(remove|set-url)')"
   -e "${git_global}rm${end}"

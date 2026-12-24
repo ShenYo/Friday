@@ -593,6 +593,11 @@ for refused_command in \
   'git branch -f -d feat/x' \
   'git branch -r -d origin/x' \
   'git branch -q -D feat/x' \
+  'git tag v1 -d' \
+  'git tag v1 v2 --delete' \
+  'git reset HEAD~1 --hard' \
+  'git reset -q --hard origin/main' \
+  'cd x && git -C y reset main --hard' \
   'rm >&log -rf x' \
   'gh >|log pr merge 1' \
   "git -c alias.x='!git push -f' x" \
@@ -640,6 +645,10 @@ for allowed_command in \
   'git push origin HEAD:refs/heads/feat/x' \
   'git push --dry-run origin feat/x' \
   'git tag v1' \
+  'git tag -a v1 -m "docs: explain the -d flag"' \
+  'git reset --soft HEAD~1' \
+  'git reset HEAD~1 -- README.md' \
+  'git reset -q HEAD README.md' \
   'git branch feat/new' \
   'git branch -f feat/new main' \
   'git clone --mirror https://example.invalid/o/r.git' \

@@ -14,6 +14,8 @@
 .agents/model-routing.md
 .agents/bin/setup.sh
 .agents/bin/check-auto-merge
+.agents/bin/friday-check
+.agents/bin/friday-sync
 .agents/hooks/check-collaborative-git.sh
 .agents/hooks/guard-collaborative-git.sh
 .agents/hooks/guard-protected-paths.sh
@@ -41,5 +43,4 @@
 !.claude/settings.json
 !.codex/hooks.json
 !.agents/hooks.json
-!.github/workflows/friday-behind.yml
 !.github/rulesets/main.json

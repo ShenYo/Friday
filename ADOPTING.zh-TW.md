@@ -178,7 +178,7 @@ managed 的 `secret-scan.yml` 會掃描整個 Git 歷史，所以一個舊的外
 
 ### 真衝突
 
-CONFLICT 出現在二十三個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
+CONFLICT 出現在二十五個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
 請逐檔對照你要採用的 release 調和，並放在一次經審查的 commit 裡：
 
 ```sh
@@ -288,10 +288,43 @@ Friday 發了新 release 之後，會以 pull request 的形式送到每個 cons
 
 | 情境 | 誰、在哪裡 | 前往 |
 | --- | --- | --- |
+| 想知道 repository 是否落後，或要取得某個 release | 任何人，在 consumer 的 clone 裡 | [在 consumer 裡](#在-consumer-裡先檢查再同步) |
 | Friday 發了新的 release | 你，在執行 `friday-propagate` 的那台機器上 | [1](#1-friday-發了新的-release) |
 | 某個 consumer merge 了 propagate 的 pull request | 每一台有那個 consumer clone 的機器 | [2](#2-propagate-的-pull-request-merge-之後) |
 | 準備在某台機器上執行 `install.sh` 或 `friday-propagate` | 要執行的那台機器 | [3](#3-在機器上執行-friday-之前) |
 | 不確定某個 consumer 目前在什麼狀態 | 任何一台機器 | [4](#4-consumer-目前在什麼狀態) |
+
+### 在 consumer 裡：先檢查，再同步
+
+沒有排程會通知 consumer 有新 release；想知道時自己問，在 consumer clone 的任何目錄執行：
+
+```sh
+.agents/bin/friday-check                  # 對最高的 release tag
+.agents/bin/friday-check --to vX.Y.Z      # 對你指定的 release
+.agents/bin/friday-check --diff           # 同時印出完整 diff
+```
+
+它印出這個 repository 所在的 release、比較的對象、目前狀態、同步會新增或修改的 managed 檔案與不再管理的檔案、
+managed 檔案的本機修改、會提供的 seed，以及中間每個 release 的 changelog，最後給出取得該 release 的
+`friday-sync` 指令，或說明不需要做任何事。它不改動 repository、Git ref 或 GitHub。它比較的是目前 checkout
+的檔案，缺哪些 seed 則讀自你最後一次 fetch 的 `origin/main`，所以先 pull `main`。結束碼：`0` 已同步、
+`1` 有差異、`2` 錯誤（錯誤絕不會回報成已同步）。
+
+要取得該 release：
+
+```sh
+.agents/bin/friday-sync                   # 或 --to vX.Y.Z
+```
+
+它先印出同樣的報告，再對這個 repository 執行該 release 自己的 `friday-propagate`：需要在 `main` 且工作目錄乾淨，
+用你的 `gh` 登入與 Git 身分開一個 sync pull request。它不發問，絕不 merge、開啟 auto-merge 或 force push；
+`friday-propagate` 拒絕的（工作目錄不乾淨、managed 檔案被改過、branch 已存在）照樣拒絕並說明原因，
+`--to` 指定比目前更舊的 release 也會拒絕。結束碼：`0` 完成或不需要做、`1` 拒絕，或 push、開 pull request 失敗（會印出原因）、`2` 錯誤。
+
+兩者只需要 `git` 與 `jq`（同步另需 `gh`），不需要本機有 Friday checkout：它們把 `.friday-lock.json` 指名的
+repository（`friday.repo`，所以 fork 也適用）clone 到暫存目錄，結束時移除。測試時可用 `FRIDAY_URL` 指定其他
+URL 或路徑。**它們會執行 Friday release tag 上的程式碼**，consumer 等於信任能在那裡 push tag 的人。
+還沒有這兩個 script 的 consumer，要先由 Friday checkout 做一次同步（第 1 節）取得。
 
 ### 1. Friday 發了新的 release
 
@@ -355,8 +388,6 @@ bash "$FRIDAY/bin/friday-lock" check "$CONSUMER"
 要一次看多個 consumer，執行 `bash "$FRIDAY/bin/friday-propagate" --status <consumer>...`：唯讀的表格，列出 release tag、lock 狀態、開啟中的 sync pull request 與 `SEEDS TO OFFER`；有 consumer 有 seed 要提供時結束碼為 `3`。
 
 `in sync` 表示已經是最新的。其他狀態，例如 `behind` 或 `tag-moved`，以及各自該怎麼處理，見[查看 consumer 目前的狀態](./docs/updating-consumers.md#knowing-where-a-consumer-stands)。
-
-新安裝還會帶一個 seed：`.github/workflows/friday-behind.yml`。它每週用 Friday 最新的 release 跑一次這個檢查，只要不是 `in sync`，就在 consumer 自己的 repository 開一個 issue（已有就更新它，不重複開；工具本身出錯時讓該次 run 失敗）。它不需要任何 secret，只有 `contents: read` 與 `issues: write`；檔案歸 consumer 所有，排程可以自行調整。consumer 必須啟用 Issues（否則該 run 每週都會失敗），也等於信任 Friday 的 release tag，因為這個 job 會在 consumer 的 Actions 裡執行該 tag 的程式碼。在這個檔案出現之前安裝的 consumer 要手動取得：在 reviewed commit 裡把該 release 的這個檔案複製進 consumer。fork 只要改檔案最上方的 `FRIDAY_REPO` 那一行。細節見[被通知自己落後了](./docs/updating-consumers.md#being-told-you-are-behind)（英文）。
 
 ## 每次 clone 之後
 

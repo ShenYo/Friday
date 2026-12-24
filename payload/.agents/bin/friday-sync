@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Open the pull request that brings this repository to a Friday release.
+#
+#   .agents/bin/friday-sync [--to vX.Y.Z]
+#
+# The highest release tag of Friday, or the one named with --to. It says what
+# it is about to carry, then runs that release's own bin/friday-propagate on
+# this repository, so there is one implementation of the sync: it needs a clean
+# tree on main, pushes a new branch and opens a pull request with your `gh`
+# login and Git identity, and it never merges, arms auto-merge or force-pushes.
+# Whatever friday-propagate refuses stays refused. It asks no question; run
+# friday-check first to read the difference. It runs code of Friday's release
+# tags. FRIDAY_URL names another URL or path to clone Friday from, for tests.
+# It needs git, jq and gh.
+#
+# Exit status: 0 done or nothing to do; 1 refused, or the push or the pull
+# request failed (the reason is printed); 2 an error.
+set -uo pipefail
+
+prog=friday-sync
+# shellcheck source=friday-check
+. "$(dirname "${BASH_SOURCE[0]}")/friday-check" || { echo "friday-sync: cannot read friday-check beside it" >&2; exit 2; }
+
+usage="usage: friday-sync [--to vX.Y.Z]"
+to=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --to) [ $# -ge 2 ] && [ -n "$2" ] || die "$usage"; to=$2; shift 2 ;;
+    *) die "$usage" ;;
+  esac
+done
+
+require gh
+open_friday "$to"
+survey
+report
+echo ""
+if $older; then
+  echo "friday-sync: refused: $tag is older than what this repository is on; it does not go back." >&2
+  exit 1
+fi
+
+git -C "$kit" show "$tree:bin/friday-propagate" > "$kit/bin/friday-propagate" \
+  || die "release $tag has no bin/friday-propagate"
+echo "friday-sync: running friday-propagate of $tag on $root"
+FRIDAY_PRODUCER=$repo bash "$kit/bin/friday-propagate" --tag "$tag" "$root"

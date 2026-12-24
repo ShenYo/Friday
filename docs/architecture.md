@@ -17,8 +17,8 @@ and a file it does not name fails the tools. There are three kinds of file:
 
 | Kind | Which files | Rule |
 | --- | --- | --- |
-| **Managed core** | twenty-three files: the policy documents under `.agents/docs`, the tier-to-model table `.agents/model-routing.md`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills with the `agents/openai.yaml` of `github-pr-verify`, and the `secret-scan.yml` workflow | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
-| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.gitleaks.toml`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/workflows/friday-behind.yml`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never overwritten. A seed a consumer lacks is offered once by `friday-propagate` (see below). |
+| **Managed core** | twenty-five files: the policy documents under `.agents/docs`, the tier-to-model table `.agents/model-routing.md`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, `.agents/bin/friday-check`, `.agents/bin/friday-sync`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills with the `agents/openai.yaml` of `github-pr-verify`, and the `secret-scan.yml` workflow | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
+| **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.gitleaks.toml`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never overwritten. A seed a consumer lacks is offered once by `friday-propagate` (see below). |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh`, the optional `.agents/model-routing.local.md` | Friday never touches them and never lists them. |
 
 The runtime hook links and the `.claude/skills/<name>` links are made in each
@@ -65,12 +65,10 @@ it there. A change travels as a release and then as a pull request:
 5. **The consumer's owner reviews and merges it.** Propagation never merges,
    never force-pushes and never touches an existing branch.
 
-Between releases, a consumer that took the `friday-behind` seed (and has
-Issues enabled) is told where it stands without anyone running anything. The
-workflow runs weekly, runs `friday-lock check` against Friday's latest release,
-and opens or updates one issue whenever the result is not `in sync`: behind,
-drifted, tag-moved, retired, ahead or diverged. It changes no file
-([details](./updating-consumers.md#being-told-you-are-behind)). A consumer may
+Between releases nothing runs on a schedule. A consumer's owner asks with
+`.agents/bin/friday-check`, and takes a release with `.agents/bin/friday-sync`,
+which runs that release's `friday-propagate` on that one repository
+([details](../ADOPTING.md#in-the-consumer-check-then-sync)). A consumer may
 also add its own CI job that compares the managed core with the sha256s in its
 lock on every pull request; that job is the consumer's overlay, not a Friday
 file.
@@ -79,9 +77,10 @@ file.
 | --- | --- | --- |
 | Change, review, merge | an agent and the owner | Friday |
 | Release: tag and GitHub Release | the owner, or an agent once the owner names tag and commit | Friday |
-| Sync pull request | `friday-propagate`, run by an agent or the owner on the owner's machine | each consumer |
+| Sync pull request | `friday-propagate` from a Friday checkout, or `friday-sync` in the consumer | each consumer |
 | Review, merge, seed edits | the consumer's owner | each consumer |
-| Not-in-sync notice, and any drift check the consumer added | the consumer's CI | each consumer |
+| Asking whether there is an update | `friday-check`, when the consumer's owner wants to | each consumer |
+| Any drift check the consumer added | the consumer's CI | each consumer |
 
 ### Seeds lag by design
 
@@ -104,7 +103,7 @@ pull request.
 That note travels only with a sync pull request, and a sync pull request needs
 a managed-core change or a seed to offer. A release that only changes existing
 seeds changes no consumer's state, so a consumer that was `in sync` stays so:
-propagation opens nothing, `friday-behind` stays quiet, and the Seed changes
+propagation opens nothing, `friday-check` reads `in sync`, and the Seed changes
 text reaches it with the next release that moves a managed-core file.
 
 | Case | What happens |
@@ -193,7 +192,7 @@ does not discover arbitrary skills or install a consumer's domain workflow.
 
 ## Ownership: managed core, seeds, and overlays
 
-The managed core is exact: existing consumers compare these twenty-three files
+The managed core is exact: existing consumers compare these twenty-five files
 byte-for-byte with their reviewed Friday version.
 
 ```
@@ -207,6 +206,8 @@ byte-for-byte with their reviewed Friday version.
 .agents/model-routing.md
 .agents/bin/setup.sh
 .agents/bin/check-auto-merge
+.agents/bin/friday-check
+.agents/bin/friday-sync
 .agents/hooks/check-collaborative-git.sh
 .agents/hooks/guard-collaborative-git.sh
 .agents/hooks/guard-protected-paths.sh
@@ -258,7 +259,6 @@ CLAUDE.md                                    root pointer for Claude Code
 .codex/hooks.json                            Codex PreToolUse runtime seed
 .codex/hooks/guard-collaborative-git.sh      generated symlink to the guard
 .agents/hooks.json                           agy PreToolUse runtime seed (run_command)
-.github/workflows/friday-behind.yml          weekly behind-notice workflow seed
 .github/rulesets/main.json                   default-branch ruleset seed
 ```
 

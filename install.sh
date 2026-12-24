@@ -560,7 +560,7 @@ done
 
 for rel in "${files[@]}"; do
   case "$rel" in
-    .agents/bin/*.sh) chmod +x "$TARGET/$rel" ;;
+    .agents/bin/*) chmod +x "$TARGET/$rel" ;;
     .agents/hooks/*.sh) chmod +x "$TARGET/$rel" ;;
     .agents/githooks/*) chmod +x "$TARGET/$rel" ;;
   esac

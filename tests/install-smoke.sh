@@ -25,6 +25,8 @@ CLAUDE.md
 .agents/auto-merge
 .agents/bin/setup.sh
 .agents/bin/check-auto-merge
+.agents/bin/friday-check
+.agents/bin/friday-sync
 .agents/docs/agent-rules.md
 .agents/docs/dispatch.md
 .agents/docs/testing.md
@@ -49,7 +51,6 @@ CLAUDE.md
 .gitleaks.toml
 .claude/settings.json
 .codex/hooks.json
-.github/workflows/friday-behind.yml
 .github/workflows/secret-scan.yml
 .github/rulesets/main.json'
 links='.claude/hooks/guard-collaborative-git.sh .claude/hooks/guard-protected-paths.sh .codex/hooks/guard-collaborative-git.sh'

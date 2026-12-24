@@ -48,7 +48,7 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 
 ## 現況（2026-12-23）
 
-> **摘要**：managed core 現為二十三檔，最新 release 是 v1.10.0（2026-12-23），補上 guard 與 `pre-commit` 會漏看的
+> **摘要**：managed core 現為二十五檔，最新 release 是 v1.10.0（2026-12-23），補上 guard 與 `pre-commit` 會漏看的
 > 幾種情況（夾在 `gh` 後面的 flag、很長的指令、讀不到的檔名），使用者可以在自己的終端機刪除 remote ref。每個 consumer 在自己的
 > `.friday-lock.json` 記錄上次同步的 release；release 改了 managed-core 檔案時，`friday-propagate` 會在落後的 consumer 各開一個 sync PR。已知限制：只有一位維護者、
 > 兩個 consumer 都是維護者自己的私有 repository、新機器安裝尚未由獨立採用者 replay、
@@ -56,8 +56,8 @@ Friday 是怎麼走到現在的，記錄在 [`docs/history.md`](./docs/history.m
 
 已就位：
 
-- managed core：23 個檔案，列在 [`bin/managed-core.txt`](./bin/managed-core.txt)。
-  `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個，`.agents/docs/dispatch.md` 是第 19 個，`.agents/hooks/agy-pretool-adapter.sh` 是第 20 個，`.agents/model-routing.md`、`.agents/skills/git/github-pr-verify/agents/openai.yaml` 與 `.github/workflows/secret-scan.yml` 是第 21 到 23 個。
+- managed core：25 個檔案，列在 [`bin/managed-core.txt`](./bin/managed-core.txt)。
+  `v1.0.0`（2026-10-25）發行了前 14 個，`.agents/bin/setup.sh` 是第 15 個，`.agents/hooks/guard-protected-paths.sh` 是第 16 個，`github-pr-verify` 是第 17 個，`.agents/bin/check-auto-merge` 是第 18 個，`.agents/docs/dispatch.md` 是第 19 個，`.agents/hooks/agy-pretool-adapter.sh` 是第 20 個，`.agents/model-routing.md`、`.agents/skills/git/github-pr-verify/agents/openai.yaml` 與 `.github/workflows/secret-scan.yml` 是第 21 到 23 個。第 24、25 個是 `.agents/bin/friday-check` 與 `.agents/bin/friday-sync`，讓 consumer 自己檢查並取得 release；尚未發行。
 - 已發行 `v1.0.0` 與 `v1.0.1`（2026-10-25），`v1.1.0` 與 `v1.1.1`（2026-10-26）、`v1.1.2`（2026-11-03）、`v1.1.3`（2026-11-04），
   `v1.1.4`（2026-11-10），`v1.2.0`（2026-11-11），`v1.3.0`（2026-11-13），`v1.4.0`（2026-11-22），`v1.5.0`（2026-11-25），`v1.6.0`（2026-11-27），`v1.7.0`（2026-12-08），`v1.8.0`（2026-12-18），`v1.9.0`（2026-12-23），以及 `v1.10.0`（2026-12-23）：
   `v1.1.0` 帶來 `.agents/bin/setup.sh`、`CLAUDE.md` seed 與以 release 為準的安裝（`install.sh` 安裝 release，而不是 checkout）。

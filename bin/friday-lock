@@ -27,8 +27,7 @@
 #
 # `behind` is decided by comparing CONTENT, never by comparing commits. A
 # Friday commit that only touches a README moves no payload hash and so
-# produces no `behind`, which is what keeps a scheduled check quiet enough to
-# be worth running daily.
+# produces no `behind`: a `behind` always means there are files to take.
 #
 # The release tag is a label on top of the commit, never a replacement for it:
 # a tag can be moved, a commit cannot. `write` records the newest `v*` tag whose

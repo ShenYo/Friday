@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# Show what a Friday release would change in this repository.
+#
+#   .agents/bin/friday-check [--to vX.Y.Z] [--diff]
+#
+# Compares the files checked out here with the highest release tag of Friday,
+# or the one named with --to. It changes nothing: no file, no Git ref and
+# nothing on GitHub. Friday is cloned into a temporary directory, removed on
+# exit, and the release's own bin/friday-lock judges this repository, so this
+# runs code of Friday's release tags. The repository is the one
+# .friday-lock.json names (friday.repo); FRIDAY_URL names another URL or path
+# to clone it from, for tests. It needs git and jq.
+#
+# Exit status:
+#   0   in sync, nothing to do
+#   1   there are differences
+#   2   an error; never read as in sync
+#
+# .agents/bin/friday-sync sources this file for everything up to the report.
+set -uo pipefail
+
+prog=${prog:-friday-check}
+RELEASE_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
+CONSUMER_LOCK=.friday-lock.json
+
+die() { echo "$prog: $*" >&2; exit 2; }
+
+require() { # <tool>...
+  local tool
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null 2>&1 || die "'$tool' is required and was not found."
+  done
+}
+
+sort_versions() { sort -t. -k1.2,1n -k2,2n -k3,3n; }
+
+# The managed core (`managed`) and the seeds (`seeds`) of the release.
+read_release_list() {
+  local line list
+  list=$(git -C "$kit" show "$tree:bin/managed-core.txt") || die "release $tag has no bin/managed-core.txt"
+  managed=()
+  seeds=()
+  while IFS= read -r line; do
+    line=${line%%#*}
+    line=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    case "$line" in
+      '') ;;
+      '!'*) seeds+=("${line#!}") ;;
+      *) managed+=("$line") ;;
+    esac
+  done <<< "$list"
+  [ ${#managed[@]} -gt 0 ] || die "release $tag lists no managed file"
+}
+
+# Sets root, repo, work, kit, releases, tag and tree.
+open_friday() { # <wanted tag, or empty for the highest>
+  local url out
+  require git jq sed awk sort mktemp cmp
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE FRIDAY_TREE FRIDAY_RELEASE FRIDAY_KIT_ROOT
+  root=$(git rev-parse --show-toplevel 2>/dev/null) || die "run this inside the repository that uses Friday."
+  [ -f "$root/$CONSUMER_LOCK" ] || die "no $CONSUMER_LOCK in $root, so this repository has no record of a Friday release."
+  repo=$(jq -r '.friday.repo? // empty | strings' "$root/$CONSUMER_LOCK" 2>/dev/null) \
+    || die "$CONSUMER_LOCK is not valid JSON"
+  [[ $repo =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*/[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] \
+    || die "$CONSUMER_LOCK names no Friday repository (friday.repo as owner/name)"
+  url=${FRIDAY_URL:-https://github.com/$repo.git}
+
+  work=$(mktemp -d "${TMPDIR:-/tmp}/friday-update.XXXXXX") || die "cannot create a temporary directory"
+  trap 'rm -rf "$work"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  kit=$work/friday
+  out=$(git -c core.autocrlf=false clone -q -- "$url" "$kit" 2>&1) || die "cannot clone Friday from $url: $out"
+  git -C "$kit" checkout -q main 2>/dev/null || die "$url has no main branch"
+
+  releases=$(git -C "$kit" tag -l 'v[0-9]*' | grep -E "$RELEASE_RE" | sort_versions)
+  tag=$1
+  if [ -z "$tag" ]; then
+    tag=$(printf '%s\n' "$releases" | sed -n '$p')
+    [ -n "$tag" ] || die "$url has no release tag (vMAJOR.MINOR.PATCH)"
+  fi
+  [[ $tag =~ $RELEASE_RE ]] || die "not a release tag (vMAJOR.MINOR.PATCH): $tag"
+  git -C "$kit" rev-parse --verify -q "refs/tags/$tag" >/dev/null || die "no such release tag: $tag"
+  [ "$(git -C "$kit" cat-file -t "refs/tags/$tag")" = tag ] || die "$tag is not an annotated tag"
+  tree=$(git -C "$kit" rev-parse --verify -q "refs/tags/$tag^{commit}") || die "$tag names no commit"
+  git -C "$kit" merge-base --is-ancestor "$tree" refs/heads/main 2>/dev/null \
+    || die "$tag is not on Friday's main"
+}
+
+blob() { git -C "$kit" show "$tree:payload/$1"; }
+
+# Sets from, from_ref, older, state, drifted, added, changed, removed, offers
+# and between.
+survey() {
+  local out rel r commit offered ref
+  read_release_list
+
+  # What this repository is on: its release tag when Friday still has it, else
+  # the commit its lock records.
+  from=$(jq -r '.friday.tag? // empty | strings' "$root/$CONSUMER_LOCK")
+  commit=$(jq -r '.friday.commit? // empty | strings' "$root/$CONSUMER_LOCK")
+  from_ref=
+  if [[ $from =~ $RELEASE_RE ]] && git -C "$kit" rev-parse --verify -q "refs/tags/$from^{commit}" >/dev/null; then
+    from_ref="refs/tags/$from^{commit}"
+  elif [[ $commit =~ ^[0-9a-f]{40}$ ]] && git -C "$kit" cat-file -e "$commit^{commit}" 2>/dev/null; then
+    from_ref=$commit
+    [ -n "$from" ] || from="commit ${commit:0:7} (no release)"
+  fi
+  [ -n "$from" ] || from=unknown
+
+  older=false
+  if [[ $from =~ $RELEASE_RE ]] && [ "$from" != "$tag" ] \
+     && [ "$(printf '%s\n%s\n' "$from" "$tag" | sort_versions | sed -n 1p)" = "$tag" ]; then
+    older=true
+  fi
+
+  git -C "$kit" show "$tree:bin/friday-lock" > "$work/friday-lock" || die "release $tag has no bin/friday-lock"
+  out=$(FRIDAY_KIT_ROOT=$kit FRIDAY_TREE=$tree FRIDAY_RELEASE=$tag FRIDAY_PRODUCER=$repo \
+    bash "$work/friday-lock" check "$root" 2>&1)
+  state=$(printf '%s\n' "$out" | sed -n 's/^status: //p')
+  [ -n "$state" ] || die "cannot judge this repository: $out"
+  [ "$state" != ahead ] || older=true
+  drifted=$(printf '%s\n' "$out" | sed -n '/^DRIFTED/,/^$/p' | sed -n 's/^  //p')
+
+  # What the sync would write: every managed file whose content differs.
+  added=()
+  changed=()
+  for rel in "${managed[@]}"; do
+    if [ ! -f "$root/$rel" ]; then added+=("$rel")
+    elif ! blob "$rel" | cmp -s - "$root/$rel"; then changed+=("$rel")
+    fi
+  done
+  removed=()
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    printf '%s\n' "${managed[@]}" | grep -Fx -- "$rel" >/dev/null || removed+=("$rel")
+  done < <(jq -r '.managed_core? // {} | keys[]' "$root/$CONSUMER_LOCK")
+
+  # The seeds the sync would offer, by friday-propagate's rule, read from the
+  # last origin/main this clone fetched (nothing is fetched here).
+  ref=refs/remotes/origin/main
+  git -C "$root" rev-parse --verify -q "$ref" >/dev/null || ref=HEAD
+  offered=$(git -C "$root" show "$ref:$CONSUMER_LOCK" 2>/dev/null \
+    | jq -r '.seeds_offered? // [] | arrays | .[] | strings' 2>/dev/null)
+  offers=()
+  for rel in ${seeds+"${seeds[@]}"}; do
+    git -C "$root" cat-file -e "$ref:$rel" 2>/dev/null && continue
+    case $'\n'"$offered"$'\n' in *$'\n'"$rel"$'\n'*) continue ;; esac
+    offers+=("$rel")
+  done
+
+  # The releases after what this repository is on, up to the one compared with.
+  between=()
+  [ -n "$from_ref" ] || return 0
+  while IFS= read -r r; do
+    git -C "$kit" merge-base --is-ancestor "refs/tags/$r^{commit}" "$tree" 2>/dev/null || continue
+    git -C "$kit" merge-base --is-ancestor "refs/tags/$r^{commit}" "$from_ref" 2>/dev/null && continue
+    between+=("$r")
+  done <<< "$releases"
+}
+
+# `git diff` of the copy here against the release's, run on copies outside the
+# repository so that none of its settings or attributes take part.
+file_diff() { # <rel> <git diff options>...
+  local rel=$1 old=/dev/null
+  shift
+  mkdir -p "$work/diff/here/$(dirname "$rel")" "$work/diff/release/$(dirname "$rel")"
+  blob "$rel" > "$work/diff/release/$rel"
+  if [ -f "$root/$rel" ]; then
+    cat "$root/$rel" > "$work/diff/here/$rel"
+    old=here/$rel
+  fi
+  git -C "$work/diff" diff --no-index --no-color --no-ext-diff --no-textconv "$@" -- "$old" "release/$rel"
+}
+
+report_files() { # <word> <rel>...
+  local word=$1 rel plus minus
+  shift
+  for rel in "$@"; do
+    read -r plus minus _ < <(file_diff "$rel" --numstat)
+    echo "  $word $rel (+${plus:-?} -${minus:-?} lines)"
+  done
+}
+
+report() {
+  local rel r branch words
+  case "$state" in
+    "in sync")
+      if [ ${#offers[@]} -eq 0 ]; then words="in sync"
+      else words="seeds to offer: the managed files match, and seeds are missing here"; fi ;;
+    behind) words="behind: the release changed managed files" ;;
+    drifted) words="drifted: managed files were edited here, and friday-sync refuses until that is reconciled" ;;
+    retired) words="retired: the release no longer manages files the lock records, and friday-sync refuses until each is deleted or kept and the lock is rewritten" ;;
+    ahead) words="ahead: this repository holds a newer payload than $tag" ;;
+    diverged) words="diverged: this repository and $tag hold different payload lines, and friday-sync refuses" ;;
+    tag-moved) words="tag-moved: the release tag no longer matches what the lock recorded, and friday-sync refuses" ;;
+    *) words=$state ;;
+  esac
+  ! $older || words="older: $tag is older than what this repository is on"
+
+  echo "Friday repository:  $repo"
+  echo "This repository is on:  $from"
+  echo "Compared with:          $tag"
+  echo "State:                  $words"
+  branch=$(git -C "$root" symbolic-ref --short -q HEAD) || branch="a detached HEAD"
+  [ "$branch" = main ] || echo "Note: the files compared are those of $branch; friday-sync works from main."
+
+  echo ""
+  if [ $((${#added[@]} + ${#changed[@]} + ${#removed[@]})) -eq 0 ]; then
+    echo "Managed files: none differ."
+  else
+    echo "Managed files:"
+    report_files added ${added+"${added[@]}"}
+    report_files changed ${changed+"${changed[@]}"}
+    for rel in ${removed+"${removed[@]}"}; do
+      echo "  removed $rel (no longer managed; the file is left in place)"
+    done
+  fi
+  if [ -n "$drifted" ]; then
+    echo ""
+    echo "Local edits to managed files:"
+    printf '%s\n' "$drifted" | sed 's/^/  /'
+  fi
+  if [ ${#offers[@]} -gt 0 ]; then
+    echo ""
+    echo "Seeds it would be offered:"
+    printf '  %s\n' "${offers[@]}"
+  fi
+
+  echo ""
+  if [ -z "$from_ref" ]; then
+    echo "Changelog: what this repository is on cannot be found in Friday, so no range can be listed."
+  elif [ ${#between[@]} -eq 0 ]; then
+    echo "Changelog: no release after $from up to $tag."
+  else
+    # Read from main, as friday-propagate does: a Seed changes section added
+    # after a release was cut counts.
+    for rel in $(git -C "$kit" ls-tree --name-only refs/heads/main docs/changelog/ | grep -E '/v[0-9]+\.md$'); do
+      printf '\n## \n'
+      git -C "$kit" show "refs/heads/main:$rel"
+    done > "$work/changelog"
+    echo "Changelog of each release after $from:"
+    for r in "${between[@]}"; do
+      echo ""
+      awk -v v="$r" '/^## / { p = ($2 == v) } p' "$work/changelog"
+    done
+  fi
+}
+
+main() {
+  local to="" full=false rel
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --to) [ $# -ge 2 ] && [ -n "$2" ] || die "usage: friday-check [--to vX.Y.Z] [--diff]"; to=$2; shift 2 ;;
+      --diff) full=true; shift ;;
+      *) die "usage: friday-check [--to vX.Y.Z] [--diff]" ;;
+    esac
+  done
+  open_friday "$to"
+  survey
+  report
+  if $full; then
+    for rel in ${added+"${added[@]}"} ${changed+"${changed[@]}"}; do
+      echo ""
+      file_diff "$rel"
+    done
+  fi
+
+  echo ""
+  if $older; then
+    echo "Nothing is to be done: friday-sync does not go back to an older release."
+    exit 1
+  fi
+  case "$state" in
+    "in sync")
+      if [ ${#offers[@]} -eq 0 ]; then echo "Nothing is to be done."; exit 0; fi
+      echo "To take it:  .agents/bin/friday-sync --to $tag" ;;
+    behind) echo "To take it:  .agents/bin/friday-sync --to $tag" ;;
+    *) echo "Reconcile what is named above first, then:  .agents/bin/friday-sync --to $tag" ;;
+  esac
+  exit 1
+}
+
+[ "${BASH_SOURCE[0]}" != "$0" ] || main "$@"

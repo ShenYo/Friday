@@ -219,7 +219,7 @@ private repository. A project that already runs gitleaks gets a second scan.
 
 ### A real conflict
 
-A CONFLICT on one of the twenty-three managed-core files means your copy and
+A CONFLICT on one of the twenty-five managed-core files means your copy and
 Friday's have diverged. Reconcile it file by file, in a reviewed commit, against
 the release you are taking:
 
@@ -359,10 +359,53 @@ consumer repository's clone.
 
 | Situation | Who, where | Go to |
 | --- | --- | --- |
+| You want to know whether your repository is behind, or to take a release | anyone, in the consumer's clone | [In the consumer](#in-the-consumer-check-then-sync) |
 | Friday cut a new release | you, on the machine that runs `friday-propagate` | [1](#1-friday-cut-a-new-release) |
 | A propagate pull request merged in a consumer | every machine that has that consumer's clone | [2](#2-a-propagate-pull-request-merged) |
 | You are about to run `install.sh` or `friday-propagate` | the machine you run it on | [3](#3-before-running-friday-on-a-machine) |
 | You are not sure where a consumer stands | any machine | [4](#4-where-does-a-consumer-stand) |
+
+### In the consumer: check, then sync
+
+Nothing tells a consumer on a schedule that a release is out; you ask when you
+want to know, from any directory in the consumer's clone:
+
+```sh
+.agents/bin/friday-check                  # against the highest release tag
+.agents/bin/friday-check --to vX.Y.Z      # against a release you name
+.agents/bin/friday-check --diff           # also print the full diff
+```
+
+It prints the release this repository is on, the one compared with, the state,
+the managed files the sync would add or change and those no longer managed, local
+edits to managed files, the seeds it would be offered and the changelog of every
+release in between, and ends with the `friday-sync` command that takes that
+release, or says nothing is to be done. It changes nothing in the repository, its
+Git refs or GitHub. It compares the files checked out, and reads which seeds are
+missing from the last `origin/main` you fetched, so pull `main` first. Exit
+status: `0` in sync, `1` there are differences, `2` an error, which is never
+reported as in sync.
+
+To take the release:
+
+```sh
+.agents/bin/friday-sync                   # or --to vX.Y.Z
+```
+
+It prints the same report, then runs that release's own `friday-propagate` on this
+repository: a clean tree on `main` is needed, and it opens one sync pull request
+with your `gh` login and Git identity. It asks no question, never merges, arms
+auto-merge or force-pushes, refuses what `friday-propagate` refuses (a dirty tree,
+an edited managed file, an existing branch) with the reason, and refuses `--to`
+a release older than the one in use. Exit status: `0` done or nothing to do, `1`
+refused, `2` an error.
+
+Both need `git` and `jq` (the sync also `gh`) and no Friday checkout: they clone
+the repository `.friday-lock.json` names (`friday.repo`, so a fork works) into a
+temporary directory and remove it on exit. `FRIDAY_URL` names another URL or path
+to clone from, for tests. **They run code of Friday's release tags**, so a
+consumer trusts whoever can push a tag there. A consumer that does not have the
+two scripts yet gets them with one sync run from a Friday checkout (step 1).
 
 ### 1. Friday cut a new release
 
@@ -444,18 +487,6 @@ To see several consumers at once, run `bash "$FRIDAY/bin/friday-propagate" --sta
 `in sync` means current. Every other state, such as `behind` or `tag-moved`, and
 what to do about it, is in
 [Knowing where a consumer stands](./docs/updating-consumers.md#knowing-where-a-consumer-stands).
-
-A new install also carries a seed, `.github/workflows/friday-behind.yml`, that
-runs this check weekly against Friday's latest release and opens one issue in the
-consumer's own repository while it is not `in sync` (it updates that issue
-instead of opening another, and fails the run on a tool error). It needs no
-secret, only `contents: read` and `issues: write`, and the consumer owns the
-file, so change the schedule freely. Issues must be enabled in the consumer
-(otherwise the run fails weekly), and the consumer trusts Friday's release tags,
-since the job runs their code in its Actions. A consumer installed before it existed
-takes it by hand: copy the file from the release into the consumer in a reviewed
-commit. A fork changes the `FRIDAY_REPO` line at the top of it. More in
-[Being told you are behind](./docs/updating-consumers.md#being-told-you-are-behind).
 
 ## After every clone
 

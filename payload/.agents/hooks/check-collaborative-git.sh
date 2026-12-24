@@ -588,6 +588,7 @@ for refused_command in \
   'git restore --staged --worktree README.md' \
   'git checkout -- README.md' \
   'git checkout .' \
+  'git diff --name-only | xargs git checkout --' \
   'git branch -df feat/x' \
   'git branch -f -d feat/x' \
   'git branch -r -d origin/x' \
@@ -645,6 +646,7 @@ for allowed_command in \
   'git -c remote.origin.mirror=false push' \
   'git restore --staged README.md' \
   'git checkout main' \
+  'git checkout main --' \
   'git checkout -b feat/x origin/main' \
   'rm -f x >log 2>&1' \
   "git rebase -x 'npm test' main" \

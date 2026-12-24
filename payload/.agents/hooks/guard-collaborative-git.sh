@@ -354,6 +354,29 @@ function lit(x) {  # text taken literally: it can end no word and no command
   add(x)
 }
 function plain(x) { gsub(/[;|&<>()\047"`#\\\n]/, "_", x); return x }
+function run_out(x,   c) {  # prints x; a text quoted inside it as the walk would
+  while (inner == "\047" ? match(x, /\047/) : match(x, /\\.|["\047]/)) {
+    c = substr(x, RSTART, RLENGTH)
+    if (length(c) > 1 || inner != "" && c != inner) {
+      run_part(substr(x, 1, RSTART + RLENGTH - 1))
+    } else {
+      run_part(substr(x, 1, RSTART - 1))
+      if (inner == "") inner = c; else run_end(1)
+    }
+    x = substr(x, RSTART + RLENGTH)
+  }
+  run_part(x)
+}
+function run_part(x) {
+  if (inner == "") { printf "%s", x; return }
+  held[++helds] = x
+  if (x ~ /[ \t]/) wide = 1
+}
+function run_end(closed,   i) {  # a quote that is never closed hides nothing
+  if (closed && wide) printf "QUOTED"
+  else for (i = 1; i <= helds; i++) printf "%s", closed ? plain(held[i]) : held[i]
+  inner = ""; helds = 0; wide = 0
+}
 function run_text(   p, i) {  # the frame above d is a quoted text with a blank
   p = (n[d] ? piece[d, n[d]] : "") tail[d]
   if (!index(p, "rebase") && !index(p, "foreach") && !index(p, "-c")) return
@@ -362,8 +385,9 @@ function run_text(   p, i) {  # the frame above d is a quoted text with a blank
   piece[d + 1, ++n[d + 1]] = tail[d + 1]; tail[d + 1] = ""
   if (p ~ /[ \t]-c[ \t]*$/ && sub(/^alias\.[^=]*=/, "", piece[d + 1, 1]) || p ~ /[ \t]-c[ \t]*alias\.[^= \t]*=$/) {
     if (!sub(/^!/, "", piece[d + 1, 1])) printf "git "
-  } else if (p !~ /[ \t]rebase[ \t](.*[ \t])?(-x|--exec)[= \t]*$/ && p !~ /[ \t]submodule[ \t](.*[ \t])?foreach[ \t]/) return
-  for (i = 1; i <= n[d + 1]; i++) printf "%s", piece[d + 1, i]
+  } else if (p !~ /[ \t]rebase[ \t](.*[ \t])?(-[a-z]*x|--exec)[= \t]*$/ && p !~ /[ \t]submodule[ \t](.*[ \t])?foreach[ \t]/) return
+  for (i = 1; i <= n[d + 1]; i++) run_out(piece[d + 1, i])
+  run_end(0)
   printf "\n"
 }
 function flush(   i) { for (i = 1; i <= n[d]; i++) printf "%s", piece[d, i]; printf "%s\n", tail[d]; n[d] = 0; tail[d] = "" }
@@ -588,7 +612,7 @@ done
 # command or separates its words; and where a command starts, a dashed program
 # such as git-push, or a variable before a word that is hardly any other
 # program's, reads as git.
-command_start='(^|[;|&{!])[[:space:]]*((env|command|exec|time|nohup|sudo|then|do|else|[[:alpha:]_][[:alnum:]_]*=[^[:space:];|&]*)[[:space:]]+)*'
+command_start='(^|[;|&{!])[[:space:]]*((env|command|exec|time|nohup|sudo|if|elif|then|else|while|until|do|[[:alpha:]_][[:alnum:]_]*=[^[:space:];|&]*)[[:space:]]+)*'
 variable='\$([[:alpha:]_][[:alnum:]_]*|\{[[:alpha:]_][^{}[:space:]]*\})'
 plain_copy=$split_copy
 if [[ $plain_copy =~ [\<\>] ]]; then
@@ -626,18 +650,24 @@ fi
 # Overwriting files in the working tree loses what is not committed, and the
 # guard cannot see whether anything is. `git restore` does it unless it names
 # --staged and not --worktree. `git checkout` does it when it is given a path:
-# after `--`, or as a word with a leading dot, which no branch name has. Naming
-# a side of a conflict stays free.
+# after `--`, or as a word with a leading dot, which no branch name has; xargs adds
+# the paths after a `--` that ends the command. Naming a side of a conflict stays
+# free.
 if [[ $plain_copy =~ restore|checkout ]]; then
-  no_worktree='([^-[:space:]][^[:space:]]*|-[^-W[:space:]][^W[:space:]]*|--([^w[:space:]][^[:space:]]*)?)'
+  # A word that is not --worktree or a cluster with W: what follows -s is its
+  # value, and -x_ stands for a substitution.
+  no_worktree='([^-[:space:]][^[:space:]]*|-x_[^[:space:]]*|-[Smpq]*(s[^[:space:]]*)?|--([^w[:space:]][^[:space:]]*)?)'
   status=0
-  discards=$(grep -Eo "${git_global}(restore([[:space:]][^;|&]*)?|checkout${rest}(--[[:space:]]+${word}|\.)[^;|&]*)" \
+  discards=$(grep -Eo \
+    -e "${git_global}(restore([[:space:]][^;|&]*)?|checkout${rest}(--[[:space:]]+${word}|\.)[^;|&]*)" \
+    -e "(^|[^[:alnum:]_-])xargs([[:space:]][^;|&]*)?${git_global}checkout${rest}--[[:space:]]*([;|&]|\$)" \
     < <(printf '%s\n' "$plain_copy")) || status=$?
   [ "$status" -le 1 ] || block "cannot search the command; refusing it."
   if [ -n "$discards" ]; then
     status=0
     grep -Evq \
-      -e "restore([[:space:]]+${no_worktree})*[[:space:]]+(--staged|-S)([[:space:]]+${no_worktree})*[[:space:]]*\$" \
+      -e "restore([[:space:]]+${no_worktree})*[[:space:]]+(--st[aged]*|-[mpq]*S[Smpq]*(s[^[:space:]]*)?)([[:space:]]+${no_worktree})*[[:space:]]*\$" \
+      -e "restore[[:space:]]+(-h|--help)[[:space:]]*\$" \
       -e "(restore|checkout)[[:space:]](.*[[:space:]])?--(ours|theirs)[[:space:]]" \
       < <(printf '%s\n' "$discards") || status=$?
     [ "$status" -eq 1 ] \
@@ -663,7 +693,7 @@ candidate_patterns=(
 harmless='([0-9]?>&[0-9]+|[0-9]?[<>]&-|(&|[0-9]?)>>?[[:space:]]*/dev/null)'
 segments=$(printf '%s\n' "$plain_copy" | tr ';|&' '\n\n\n') || block "cannot read the command; refusing it."
 status=0
-candidates=$(grep -E "${candidate_patterns[@]}" < <(printf '%s\n' "$segments")) || status=$?
+grep -Eq "${candidate_patterns[@]}" < <(printf '%s\n' "$segments") || status=$?
 [ "$status" -le 1 ] || block "cannot search the command; refusing it."
 if [ "$status" -eq 1 ] && ! "$recoverable"; then
   exit 0

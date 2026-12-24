@@ -586,7 +586,7 @@ for command in \
   $'bash <<EOF\ngit push --mirror o\nEOF' \
   'git -c remote.origin.mirror=true push' 'git -c remote.origin.mirror push origin' \
   'git -c "remote.origin.mirror=true" push' 'git -C d -c Remote.a.b.Mirror=1 -c a.b=c push' \
-  'git -c remote.origin.mirror=true -C d push'; do
+  'git -c remote.origin.mirror=true -C d push' 'git -c remote.o.mirror=yes push' 'git -c remote.o.mirror=on push'; do
   refused "$command"
 done
 for command in \
@@ -607,7 +607,10 @@ for command in \
   'git restore a 2>/dev/null' 'git restore --staged a && git restore a' 'git restore "$f"' \
   'git checkout -- a' 'git checkout -- .' 'git checkout .' 'git checkout ./a' 'git checkout ../a b' \
   'git checkout HEAD -- a' 'git checkout main -- a b' 'git checkout HEAD .' 'git checkout -q -- a' \
-  'git checkout -- "a b"' 'git -C d checkout -- a' 'git checkout -- a 2>&1 | tail' 'git checkout "--" a'; do
+  'git checkout -- "a b"' 'git -C d checkout -- a' 'git checkout -- a 2>&1 | tail' 'git checkout "--" a' \
+  'git diff --name-only | xargs git checkout --' 'git diff --name-only -z | xargs -0 git checkout --' \
+  'git ls-files -m | xargs git checkout HEAD --' 'git ls-files -m | xargs -n 1 git -C d checkout -q -- 2>/dev/null; ls' \
+  'git ls-files -m | xargs git restore' 'git restore -sWIP a' 'git restore -qW --staged a'; do
   refused "$command"
   refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
 done
@@ -622,7 +625,11 @@ for command in \
   'git checkout main 2> .log' 'git checkout main --' 'git checkout main -- 2>&1' 'git checkout main; ls .' \
   'git checkout main && cat ./x' 'git checkout v1.2.3' 'git checkout --track origin/x' 'git checkout "$branch"' \
   'git checkout $(git merge-base a b)' 'git checkout --ours -- a' 'git checkout --theirs -- a b' \
-  'git log --oneline -- checkout .'; do
+  'git log --oneline -- checkout .' 'git branch --list "f*" | xargs git log --' 'ls | xargs echo; git checkout main --' \
+  'git diff --name-only --diff-filter=U | xargs git checkout --theirs --' 'ls | xargs git restore --staged' \
+  'git restore --staged "$(git rev-parse --show-toplevel)/src/MainWindow.swift"' \
+  'git restore --staged `pwd`/Widget.tsx' 'git restore -qS a' 'git restore -Sq a' 'git restore --staged -sWIP a' \
+  'git restore --stage a' 'git restore -h' 'git restore --help'; do
   passed "$command"
 done
 
@@ -658,7 +665,12 @@ for command in \
   passed "$command"
 done
 
-# Text that git runs as a command is read like one.
+# A quoted word is one word at any length.
+printf -v long '%0250d' 0
+passed "git add \"x;git-clean;$long\""
+
+# Text that git runs as a command is read like one, but a message quoted inside
+# it is a message.
 for command in \
   "git -c alias.x='!git push -f' x" 'git -c alias.x="!git push -f" x' "git -c 'alias.x=!git push -f' x" \
   "git -c alias.x='push --force' x" 'git -c "alias.x=reset --hard" x' "git -c alias.x='!rm -rf y' x" \
@@ -668,7 +680,10 @@ for command in \
   "git -C d rebase main -x 'rm -rf build'" "git rebase -x 'gh pr merge 1' main" \
   "git submodule foreach 'git reset --hard'" "git submodule foreach --recursive 'git clean -fd'" \
   'git submodule foreach "git checkout -- ."' "git submodule --quiet foreach 'cd a && git push -f'" \
-  'git submodule foreach git restore .' "git submodule foreach 'git branch -D x'"; do
+  'git submodule foreach git restore .' "git submodule foreach 'git branch -D x'" \
+  $'git submodule foreach \'\ngit restore a\n\'' "git rebase -ix 'git push -f' main" \
+  "git submodule foreach 'git commit -m \"a b\" --no-verify'" "git submodule foreach 'git \"push\" \"-f\"'" \
+  "git submodule foreach \"echo don't; git push -f\"" "git submodule foreach 'echo \\\" ; git push -f; echo \\\"'"; do
   refused "$command"
 done
 for command in \
@@ -677,6 +692,10 @@ for command in \
   "git submodule foreach 'git checkout main && git pull'" 'git submodule update --init --recursive' \
   "git commit -m \"rebase -x 'git push -f'\"" "git commit -m \"docs: alias.x='reset --hard' and foreach\"" \
   'git -c user.name="git push -f" log; echo rebase' 'git log --grep "submodule foreach git push -f"' \
+  "git submodule foreach 'git commit -m \"say -n flag\" || true'" \
+  "git rebase --exec 'echo \"git reset --hard is refused\"' main" "git -c alias.x='!echo \"do not git push -f\"' x" \
+  "git submodule foreach \"git commit -m 'say -n flag'\"" "git submodule foreach \"git commit -m \\\"say -n flag\\\"\"" \
+  "git submodule foreach 'git add \"x;git-clean\"'" 'echo rebase -x "git push -f"' 'git rebase main; note -x "git push -f"' \
   'git rebase main; echo "git push -f"' "git rebase -x 'make' main; git commit -m \"git reset --hard\""; do
   passed "$command"
 done
@@ -687,7 +706,11 @@ for command in \
   'git-worktree remove --force w' 'git-push -f' 'git-push --mirror o' '/usr/lib/git-core/git-push --force' \
   'cd a && git-reset --hard' 'git-clean -fd' 'git-restore a' 'git-checkout -- a' 'A=1 git-push -f' \
   'env $v push -f' '$v push -f' '"$GIT" reset --hard' '${GIT:-git} push --force' 'A=1 $v push -f' 'time $v push -f' \
-  $'"$v" push \\\n -f' 'command $v stash drop' '$g -C d push -f' '$g push --mirror' '$g worktree remove --force w' '$g branch -D x'; do
+  $'"$v" push \\\n -f' 'command $v stash drop' '$g -C d push -f' '$g push --mirror' '$g worktree remove --force w' '$g branch -D x' \
+  '$g worktree remove w' 'exec git-push -f' 'nohup $v push -f' 'sudo git-push -f' 'if git-push -f; then ls; fi' \
+  'if a; then git-push -f; fi' 'if a; then b; elif $v push -f; then c; fi' 'if a; then b; else $v push -f; fi' \
+  'while $v push -f; do ls; done' 'until git-push -f; do ls; done' 'for f in a; do git-push -f; done' \
+  'git-tag -d v1' 'git-remote remove o' 'git-rm -f a' 'git-config core.hooksPath x'; do
   refused "$command"
 done
 for command in \
@@ -725,6 +748,10 @@ break_hook 's/^bare=.*/bare=$(false) \\/'
 expect "a failing tr blocks" 2 "cannot read the command" 'git status' "$broken"
 break_hook 's/^  grep -Eq "\${split_args\[@\]}"/  (exit 2)/'
 expect "a failing search of the copy blocks" 2 "cannot search the command" 'git status' "$broken"
+break_hook 's/^  discards=\$(grep -Eo /  discards=$(sh -c "exit 2" /'
+expect "a failing search for overwrites blocks" 2 "cannot search the command" 'git restore --staged a' "$broken"
+break_hook 's/^    grep -Evq /    sh -c "exit 2" /'
+expect "a failing search for what is free blocks" 2 "overwrite uncommitted" 'git restore --staged a' "$broken"
 for missing in sed awk tr; do
   mkdir "$work/no-$missing"
   for tool in cat jq grep sed awk tr; do

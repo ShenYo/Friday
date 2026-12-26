@@ -233,9 +233,10 @@ target and command, then ask the user to run it directly.
 
 | Category | Operations |
 | --- | --- |
-| History rewriting | force push, including `--force-with-lease`; `git reset --hard`; any history rewrite of a pushed branch |
-| Discarding local work | `git clean`; `git stash clear` and `git stash drop`; `git worktree remove`; `git restore` and `git checkout -- <path>` over uncommitted changes |
-| Deleting refs | deleting a local or remote branch (`git branch -d`, `-D`, `git push --delete`, `git push <remote> :<ref>`, `git push --mirror`); deleting a tag locally or remotely |
+| History rewriting | force push, including `--force-with-lease` and a `+` refspec; `git reset --hard`, `--merge` and `--keep`; `git filter-branch`; any history rewrite of a pushed branch |
+| Discarding local work | `git clean`; `git stash clear` and `git stash drop`; `git worktree remove`; `git restore` and `git checkout -- <path>` over uncommitted changes; `git checkout -f`, `git switch -f` and `git switch --discard-changes` |
+| Deleting refs | deleting a local or remote branch (`git branch -d`, `-D`, `git push --delete`, `git push <remote> :<ref>`, `git push --mirror`); deleting a tag locally or remotely; `git update-ref -d` |
+| Dropping what can still be recovered | `git reflog expire`; `git gc --prune=now` |
 | Deleting files | recursive deletion (`rm -r*`, `find -delete`); `git rm`; patch-based deletion, including Codex `apply_patch` deletion |
 | Detaching a remote | removing or rewriting a Git remote URL |
 | Destroying remote state | deleting a GitHub repository or a GitHub Release (`gh release delete`); a GitHub API `DELETE` request |
@@ -378,9 +379,10 @@ probing the guard directly; treat every row here as instruction-only, and do
 not assume a rule has machinery behind it because it appears in a table above.
 
 - **Local prohibitions, in some spelling.** The guard matches command shapes,
-  not operations. `git update-ref -d`, `git checkout <path>` without `--`,
-  which reads like a branch name, a path given another way or beside `--ours` or
-  `--theirs`, a forced checkout or switch and an abbreviated option reach a
+  not operations. `git checkout <path>` without `--`, which reads like a branch
+  name, a path given another way, through a pipe or beside `--ours` or
+  `--theirs`, words that a pipe adds to a command, most abbreviated options, and
+  other commands that move or delete a ref or drop stored objects reach a
   prohibited outcome locally without matching a pattern, and plumbing
   equivalents of a blocked porcelain command generally do too. What leaves the
   machine is covered by `pre-push` below; what stays local is not.
@@ -388,7 +390,8 @@ not assume a rule has machinery behind it because it appears in a table above.
   `gh` are now refused for every merge or arming form, and a `gh api` call
   that names `enablePullRequestAutoMerge`, `mergePullRequest` or a
   `pulls/<n>/merge` path is refused, `$n` and `${n}` spellings included. Still
-  passing: `eval`, `bash -c`, a command name or path built from a variable,
+  passing: `eval`, a command handed over as text in a way the guard does not
+  read (below), a command name or path built from a variable,
   `gh api graphql -F query=@file`, `--input`, `-f query="$Q"`, a query built by
   `"$(cat <<'E' … )"`, `gh alias`, and
   the other REST routes to a blocked operation (deleting through
@@ -402,17 +405,20 @@ not assume a rule has machinery behind it because it appears in a table above.
   words of `gh`; a quoted value of a `gh` flag that holds both an expansion and
   a space (`gh "$A $B" pr merge 12`). A dashed program such as `git-push`, or a
   variable in the place of `git`, is read as `git` only at the start of a
-  command, not after another program or its options; the variable, only before a
-  few words, such as `push`, that other programs hardly use.
-- **A command handed over as text.** `bash -c "…"`, `eval "…"`, `ssh host "…"`,
-  and a heredoc fed to a shell (`bash <<EOF`, `cat <<EOF | bash`), where the
-  line is wrapped or quoted again (`(git reset --hard)` in the body). In a
-  heredoc body the rules on `git restore` and `git checkout` do not apply at all.
-  The text given to `git -c alias.<name>=`, `git rebase --exec` and
+  command; the dashed program also after `sudo`, `env`, `timeout` or `xargs`
+  and their options, not after other programs; the variable, only before a few
+  words, such as `push`, that other programs hardly use.
+- **A command handed over as text.** `eval "…"`, `ssh host "…"`, and a shell
+  that reads its commands from a heredoc or a pipe (`bash <<EOF`,
+  `cat <<EOF | bash`), where the line is wrapped or quoted again
+  (`(git reset --hard)` in the body). A heredoc body is not read by every rule:
+  those on `git restore` and `git checkout`, among others, do not apply there at
+  all. The quoted text given to `bash -c`, `sh -c`, `zsh -c`,
+  `git -c alias.<name>=`, `git config alias.<name>`, `git rebase --exec` and
   `git submodule foreach` is read, but not a text with a blank that is quoted
   again inside it, an alias of a single word or one that needs the words after
-  it, an alias that is or gets into the configuration, or text given to another
-  Git command.
+  it, an alias that is already or gets another way into the configuration, or
+  text given to another program or Git command.
 - **What follows some constructs may go unread.** A `case` inside a quoted
   `$(…)` (`"$(case a in a) git reset --hard;; esac)"`), a heredoc inside the
   `$(…)` of another heredoc's body, `$((cat <<'E' … ) | cat)`, `$[1<<2]` and a

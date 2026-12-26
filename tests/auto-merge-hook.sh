@@ -720,6 +720,82 @@ for command in \
   'for f in a; do $f push x; done'; do
   passed "$command"
 done
+# Other ordinary spellings of what the boundary keeps from an agent. Each is
+# refused on every path.
+codex_hook=$work/.codex/hooks/guard-collaborative-git.sh
+everywhere() { # <command>
+  refused "$1"
+  refused "$1" "$codex_hook"
+}
+for command in \
+  'git push -uf origin x' 'git push -fu origin x' 'git push -qd origin x' 'git push origin x -ud' \
+  'git push origin +main' 'git push origin +HEAD:main' 'git push origin "+refs/heads/x:refs/heads/x"' \
+  'git push --mirr origin' 'git push --m origin' 'git push --fo origin x' 'git push origin x --forc' \
+  'git push --force-w origin x' 'git push --force-with=origin/x origin x' \
+  'git reset --merge' 'git reset --keep HEAD~1' 'git reset HEAD~1 --keep' 'git -C d reset -q --merge ORIG_HEAD' \
+  'git checkout -f' 'git checkout -f main' 'git checkout main --force' 'git checkout -qf main' \
+  'git checkout -fb x' 'git switch -f main' 'git switch main -f' 'git switch --force main' 'git switch -fc x' \
+  'git switch --discard-changes main' 'git switch main --discard-changes' \
+  'git update-ref -d refs/heads/x' 'git update-ref --no-deref -d HEAD' 'git reflog expire --expire=now --all' \
+  'git gc --prune=now' 'git gc --aggressive --prune="now"' 'git gc --prune=all' \
+  'git filter-branch --tree-filter x HEAD' 'git -C d filter-branch HEAD' \
+  "bash -c 'git push -f'" 'sh -c "git reset --hard"' "zsh -c 'git clean -fd'" "bash -lc 'cd x && git push --force'" \
+  "sh -ec 'git stash drop'" "bash -o pipefail -c 'git push -f'" "bash -euo pipefail -c 'git push -f'" \
+  "/bin/bash -c 'git branch -D x'" "env A=1 bash -c 'git push -f'" "timeout 60 bash -c 'git push -f'" \
+  "xargs -I{} sh -c 'git push o :{}'" "bash -c 'rm -rf x'" "bash -c '(cd x && git push -f)'" \
+  "bash -c 'gh pr merge 12'" 'bash -c "gh api -X PUT repos/o/r/pulls/12/merge"' "sh -c 'gh repo delete o/r --yes'" \
+  "bash -c 'git restore a'" 'bash -c "git commit --no-verify -m x"' "bash -c 'git checkout -f main'" \
+  "bash -c 'git-push -f'" "echo x && bash -c 'git push -f'" \
+  "git config alias.x 'push -f'" "git config --global alias.x '!git push -f'" 'git config alias.x "reset --hard"' \
+  "git config set alias.x 'clean -fd'" "git -C d config alias.x '!f() { git branch -D x; }; f'" \
+  'git tag $(cat v) -d' 'git tag "$(cat v)" -d' 'git tag `cat v` --delete' 'git tag -d $(cat v)' \
+  'sudo -u x git-push -f' 'env -u X git-push -f' 'timeout 60 git-push -f' 'xargs git-push -f' \
+  'sudo -E -u x git-reset --hard' 'sudo timeout 60 git-push -f' 'timeout -s KILL 60 git-push --mirror o' \
+  'env -i A=1 git-clean -fd' 'xargs -n 1 git-branch -D' 'xargs -I{} git-push o :{}' \
+  'timeout -k 5 1m /usr/lib/git-core/git-push -f' 'xargs git-checkout --' 'sudo -u x git-switch -f main' \
+  'timeout 60 git-gc --prune=now' 'git-update-ref -d refs/heads/x' 'env -u X git-reflog expire --all' \
+  'git-filter-branch HEAD' '$g reset --keep HEAD~1' '$g reset --merge' '$g push origin +x' '$g push --m o'; do
+  everywhere "$command"
+done
+# The neighbours of those, and text that only names them, stay free.
+for command in \
+  'git push -u origin x' 'git push --follow-tags' 'git push -o ci.skip origin x' 'git push -of origin x' \
+  'git push -q -v --porcelain --progress origin x' 'git push -4 -nv origin x' 'git push --force-if-includes origin x' \
+  'git push origin feat/a+b' 'git push origin x && date +%s' 'git push origin "v1-$(date +%s)"' \
+  'git stash push -m wip' 'git reset --soft HEAD~1' 'git reset HEAD~1' 'git log --merges' 'git rebase --keep-empty main' \
+  'git checkout main' 'git checkout -b fix-f' 'git checkout -bfix-f' 'git checkout -q -B fix-f origin/x' \
+  'git checkout --ours a' 'git switch -c x' 'git switch -cfix' 'git switch -C wip-f' 'git switch --force-create x' \
+  'git switch --detach v1' 'git gc' 'git gc --auto' 'git gc --prune=2.weeks.ago' 'git reflog' 'git reflog show expire' \
+  'git update-ref refs/heads/x HEAD' 'git help filter-branch' 'git log --grep filter-branch' \
+  "git config alias.x 'log --oneline'" "git config alias.x '!git commit -m \"never push -f\"'" 'git config --get alias.x' \
+  "bash -c 'git status'" "bash -c 'git push -u origin x'" "sh -c \"git commit -m 'refuse git push -f'\"" \
+  'bash -c "git commit -m \"docs: git reset --hard\""' "bash -c 'grep -rn \"git reset --keep\" docs'" \
+  "bash script.sh -c 'git push -f'" "./run.sh -c 'git push -f'" \
+  'git commit -m "fix: refuse git push -uf and +main"' \
+  "git commit -m \"fix: refuse git checkout -f and bash -c 'git push -f'\"" \
+  'git commit -m "docs: git update-ref -d, git reflog expire, git gc --prune=now"' \
+  "gh pr create --title 'refuse git push -uf' --body \"bash -c 'git push -f' and git config alias.x 'push -f'\"" \
+  'gh issue comment 3 --body "sudo -u x git-push -f"' 'grep -rn "push -f\|reset --keep\|checkout -f" docs' \
+  "grep -n 'git update-ref -d' f" "grep -rn \"bash -c 'git push -f'\" tests" 'git log --grep="reflog expire"' \
+  'git tag -a v1 -m x' 'git tag v1 $(git rev-parse HEAD)' 'git tag -l "$(cat p)"' \
+  'sudo -u x git-status' 'timeout 60 git-push origin x' 'xargs git-log --oneline' 'env -u X git-lfs push origin x' \
+  'sudo -u x ls git-push.log' 'xargs grep -l git-push' 'echo sudo -u x git-push -f' 'cat git-push -f'; do
+  passed "$command"
+done
+while IFS='|' read -r advice command; do
+  expect "says what to write instead: $command" 2 "$advice" "$command"
+done <<'CASES'
+git push -u origin <branch>|git push -uf origin x
+git reset --soft <commit>|git reset --keep HEAD~1
+git switch <branch>|git checkout -f main
+git switch <branch>|git switch main --discard-changes
+ask the user to delete it|git update-ref -d refs/heads/x
+without --prune|git gc --prune=now
+without --prune|git reflog expire --all
+git revert <commit>|git filter-branch HEAD
+git push -u origin <branch>|bash -c 'git push origin +main'
+CASES
+
 expect "an incomplete --auto names the accepted form" 2 \
   "gh pr merge <n> --auto --squash -R owner/repo', alone on the line" 'gh pr merge 12 --auto'
 
@@ -748,6 +824,8 @@ break_hook 's/^bare=.*/bare=$(false) \\/'
 expect "a failing tr blocks" 2 "cannot read the command" 'git status' "$broken"
 break_hook 's/^  grep -Eq "\${split_args\[@\]}"/  (exit 2)/'
 expect "a failing search of the copy blocks" 2 "cannot search the command" 'git status' "$broken"
+break_hook 's/^  grep -Eq "\$spelled_any"/  (exit 2)/'
+expect "a failing search for more spellings blocks" 2 "cannot search the command" 'git status' "$broken"
 break_hook 's/^  discards=\$(grep -Eo /  discards=$(sh -c "exit 2" /'
 expect "a failing search for overwrites blocks" 2 "cannot search the command" 'git restore --staged a' "$broken"
 break_hook 's/^    grep -Evq /    sh -c "exit 2" /'

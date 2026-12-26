@@ -79,8 +79,9 @@ Each step ends on the condition that says it is done.
 
 ## What the files will not tell you
 
-- **[`docs/threat-model.md`](docs/threat-model.md) decides which gap in a guard
-  or a hook must be fixed.** Name it in the brief of every review of one.
+- **[`docs/threat-model.md`](docs/threat-model.md), read from the base branch,
+  decides the severity of a gap in a guard or a hook.** Name it in the brief of
+  every review of one.
 - **Consumer-owned files reach new installs only.** Propagation carries managed
   core and skips every `!` entry, because a consumer reconciles its seeds by
   hand. To change one of those files (the `!` entries in

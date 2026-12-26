@@ -384,8 +384,11 @@ run_agy_command() {
   local launcher=$1 payload=$2 path=$3 cwd=$4
 
   set +e
-  (cd "$cwd" && printf '%s' "$payload" | env PATH="$path" /bin/sh -c "$launcher") \
-    >"$agy_probe_dir/stdout" 2>"$agy_probe_dir/stderr"
+  # From a file, not a pipe: a launcher that denies without reading its input
+  # would end the writer with SIGPIPE, and pipefail would report 141 for it.
+  printf '%s' "$payload" >"$agy_probe_dir/stdin"
+  (cd "$cwd" && env PATH="$path" /bin/sh -c "$launcher") \
+    <"$agy_probe_dir/stdin" >"$agy_probe_dir/stdout" 2>"$agy_probe_dir/stderr"
   agy_command_exit=$?
   set -e
   agy_command_stdout=$(cat "$agy_probe_dir/stdout")

@@ -3,8 +3,9 @@
 #
 # run_parts <suite script> <directory> runs the script once per part, as
 # `SUITE_PART=<k> bash <script> <directory>`, for k from 1 to the highest number
-# among the script's own `if [ "$SUITE_PART" = <k> ]; then` lines, so a section
-# added there cannot be left out. It prints each part's output whole, in part
+# among the script's own `if [ "$SUITE_PART" = <k> ]; then` lines. Write a new
+# section's line in exactly that form, unindented: any other is not counted, and
+# the section would not run. It prints each part's output whole, in part
 # order, and returns 1 unless every part exited 0 and left its completion
 # record. INT, TERM or HUP stops the parts.
 #

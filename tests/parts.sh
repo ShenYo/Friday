@@ -68,7 +68,7 @@ check "a suite whose sections are not found fails" no_parts
 # Interrupted once part 1 has finished: the later parts stop all the same, and
 # at once, not when their work is done.
 up='echo $$ > "$1/up-$SUITE_PART"; sleep 60'
-stopped() { [ "$rc" -eq "$1" ] && [ "$took" -lt 30 ] && ! kill -0 "$(cat "$dir/up-2")" 2>/dev/null && ! kill -0 "$(cat "$dir/up-3")" 2>/dev/null; }
+stopped() { $up_in_time && [ "$rc" -eq "$1" ] && [ "$took" -lt 30 ] && ! kill -0 "$(cat "$dir/up-2")" 2>/dev/null && ! kill -0 "$(cat "$dir/up-3")" 2>/dev/null; }
 for s in HUP:129 INT:130 TERM:143; do
   suite "stop-${s%:*}" "$up" "$up"
   # Job control, or the suite would start with INT ignored.
@@ -76,8 +76,9 @@ for s in HUP:129 INT:130 TERM:143; do
   bash "$dir/suite.sh" "$dir" > "$dir/out" 2>&1 &
   pid=$!
   set +m
-  for ((i = 0; i < 100; i++)); do
-    [ -s "$dir/up-2" ] && [ -s "$dir/up-3" ] && [ -f "$dir/part-1.done" ] && break
+  up_in_time=false
+  for ((i = 0; i < 300; i++)); do
+    [ -s "$dir/up-2" ] && [ -s "$dir/up-3" ] && [ -f "$dir/part-1.done" ] && { up_in_time=true; break; }
     sleep 0.1
   done
   sleep 1

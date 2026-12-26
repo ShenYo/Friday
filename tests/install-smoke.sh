@@ -2,11 +2,22 @@
 # Live-payload installer regression check; preserve outputs for inspection.
 # It installs this checkout's payload as it stands, so every install here is
 # --working-tree; the release install is proven by tests/install-release.sh.
+# It runs in four parts at the same time (tests/lib/parts.sh), each in a
+# directory of its own under the retained one. Parts 1 to 3 each install a
+# `fresh` target of their own; part 4 needs none.
 set -euo pipefail
 [ "$#" -eq 1 ] || { echo "usage: $0 retained-output-directory" >&2; exit 2; }
 source_root=$(cd "$(dirname "$BASH_SOURCE")/.." && pwd)
 . "$source_root/tests/lib/sandbox.sh"
-make_sandbox "$1" run
+. "$source_root/tests/lib/parts.sh"
+if [ -z "${SUITE_PART:-}" ]; then
+  make_sandbox "$1" run
+  run_parts "${BASH_SOURCE[0]}" "$sandbox" 4 || exit 1
+  echo "PASS: live payload, preview states, self-check, idempotence, conflict/type/symlink gates, arguments and prerequisites"
+  echo "Retained fixture evidence: $sandbox"
+  exit 0
+fi
+make_sandbox "$1" "part-$SUITE_PART"
 run=$sandbox
 kit="$source_root"
 # A core.hooksPath in the global config of the machine running this would count
@@ -76,6 +87,12 @@ inventory_check() {
   echo "  bin/managed-core.txt and this list must change the same way." >&2
   exit 1
 }
+# The Skill links setup.sh makes are not payload files; they are asserted apart.
+tree_check() {
+  local actual
+  actual=$(cd "$run/fresh" && { printf '%s\n' AGENTS.md CLAUDE.md .gitignore .gitleaks.toml; find .agents .claude .codex .github -path .claude/skills -prune -o \( -type f -o -type l \) -print; })
+  inventory_check "the installed tree" "$actual"
+}
 target() { git init -q "$run/$1"; }
 reject() {
   if bash "$kit/install.sh" --working-tree "$@" > "$run/rejection.log" 2>&1; then
@@ -83,6 +100,7 @@ reject() {
   fi
 }
 
+if [ "$SUITE_PART" != 4 ]; then
 target fresh
 bash "$kit/install.sh" --working-tree --check "$run/fresh" > "$run/preview.log"
 # The Skill links setup.sh will make are previewed too, but are not payload files.
@@ -93,6 +111,9 @@ for name in git-commit git-create-pr git-push; do grep -q "^NEW \.claude/skills/
 [ ! -e "$run/fresh/AGENTS.md" ] && [ ! -e "$run/fresh/.agents" ]
 bash "$kit/install.sh" --working-tree "$run/fresh" > "$run/install.log"
 for rel in $expected; do cmp "$kit/payload/$rel" "$run/fresh/$rel"; done
+fi
+
+if [ "$SUITE_PART" = 1 ]; then # the installed guards
 # The installed policy must still carry the three load-bearing parts of the
 # boundary: that ordinary commits are the agent's own call, that integrating a
 # change is a person's, and that deleting a ref is never the agent's.
@@ -693,6 +714,10 @@ case "$guard_output" in *'not a regular file'*) ;; *) echo "FAIL: directory conf
 rmdir "$conf"
 mv "$run/conf.before-dir" "$conf"
 cp "$run/protected-paths.conf.before" "$conf"
+tree_check
+fi
+
+if [ "$SUITE_PART" = 2 ]; then # the installed self-check: guard wiring
 cp "$run/fresh/AGENTS.md" "$run/consumer-seed.before"
 printf '%s\n' '# Agent Instructions' 'Consumer-specific routing lives here.' > "$run/fresh/AGENTS.md"
 (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh)
@@ -910,6 +935,10 @@ fi
 grep -q "agy launcher command differs from Friday's launcher" "$run/agy-drop-git-failure.log"
 cp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
 cmp "$run/agy-hooks.before" "$run/fresh/.agents/hooks.json"
+tree_check
+fi
+
+if [ "$SUITE_PART" = 3 ]; then # self-check: adapter, project check; reinstall
 agy_adapter="$run/fresh/.agents/hooks/agy-pretool-adapter.sh"
 mv "$agy_adapter" "$run/agy-adapter.before"
 if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/agy-adapter-missing-failure.log" 2>&1; then
@@ -957,9 +986,7 @@ mkdir -p "$run/fresh/docs/temp/probe"
 touch "$run/fresh/docs/temp/probe/file.md"
 git -C "$run/fresh" check-ignore -v docs/temp/probe/file.md > "$run/ignore.log"
 grep -q 'docs/temp/' "$run/ignore.log"
-# The Skill links setup.sh makes are not payload files; they are asserted below.
-actual=$(cd "$run/fresh" && { printf '%s\n' AGENTS.md CLAUDE.md .gitignore .gitleaks.toml; find .agents .claude .codex .github -path .claude/skills -prune -o \( -type f -o -type l \) -print; })
-inventory_check "the installed tree" "$actual"
+tree_check
 printf 'local overlay\n' > "$run/fresh/local.txt"
 printf '# local hook\n' > "$run/fresh/.agents/hooks/local.sh"
 chmod 600 "$run/fresh/.agents/hooks/local.sh"
@@ -985,7 +1012,12 @@ cmp "$kit/payload/CLAUDE.md" "$run/fresh/CLAUDE.md"
   || { echo 'FAIL: a second setup run failed' >&2; cat "$run/second-setup.log" >&2; exit 1; }
 grep -q 'nothing to change' "$run/second-setup.log" \
   || { echo 'FAIL: a second setup run did not say nothing to change' >&2; cat "$run/second-setup.log" >&2; exit 1; }
+# Here, because a second argument is only refused for itself when the first is a
+# target that would otherwise do.
+reject "$run/fresh" extra
+fi
 
+if [ "$SUITE_PART" = 4 ]; then # refusals and the lock
 target self-check-failure
 mkdir -p "$run/self-check-failure/.agents/hooks"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 1' > "$run/self-check-failure/.agents/hooks/check-project-agent-integration.sh"
@@ -1173,7 +1205,6 @@ grep -q 'is a linked worktree' "$run/rejection.log"
 [ -z "$(git -C "$run/linked-worktree-main" config core.hooksPath || true)" ]
 
 reject --unknown
-reject "$run/fresh" extra
 reject "$kit"
 reject "$run/outside"
 
@@ -1211,6 +1242,5 @@ if /bin/bash "$kit/bin/friday-lock" check "$run/lock" > "$run/lock-missing.log" 
 fi
 grep -q 'missing' "$run/lock-missing.log" || { echo 'FAIL: missing file not reported as missing' >&2; exit 1; }
 echo "PASS: lock written on install; drift and deletion are both refused"
-
-echo "PASS: live payload, preview states, self-check, idempotence, conflict/type/symlink gates, arguments and prerequisites"
-echo "Retained fixture evidence: $run"
+fi
+part_done "$1"

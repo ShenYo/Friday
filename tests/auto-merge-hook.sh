@@ -593,6 +593,7 @@ for command in \
   'git -c remote.origin.mirror=false push' 'git -c remote.origin.mirror=true fetch' \
   'git clone --mirror https://h/o/r.git' 'git clone --mirror https://h/o/push.git' \
   'git remote add --mirror=push backup u' 'git push origin feat/mirror' 'git push origin feat--mirror' \
+  'git push --no-prune origin x' 'git fetch --prune' 'git push --progress origin x' \
   'git push --no-mirror origin x' 'git push origin x; ls --mirror' 'git commit -m "fix: refuse git push --mirror"' \
   'git log --grep="push --mirror"'; do
   passed "$command"
@@ -730,6 +731,7 @@ everywhere() { # <command>
 for command in \
   'git push -uf origin x' 'git push -fu origin x' 'git push -qd origin x' 'git push origin x -ud' \
   'git push origin +main' 'git push origin +HEAD:main' 'git push origin "+refs/heads/x:refs/heads/x"' \
+  'git push --prune origin' 'git push origin --prun "refs/heads/*"' \
   'git push --mirr origin' 'git push --m origin' 'git push --fo origin x' 'git push origin x --forc' \
   'git push --force-w origin x' 'git push --force-with=origin/x origin x' \
   'git reset --merge' 'git reset --keep HEAD~1' 'git reset HEAD~1 --keep' 'git -C d reset -q --merge ORIG_HEAD' \

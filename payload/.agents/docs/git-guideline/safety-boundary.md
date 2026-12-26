@@ -235,7 +235,7 @@ target and command, then ask the user to run it directly.
 | --- | --- |
 | History rewriting | force push, including `--force-with-lease` and a `+` refspec; `git reset --hard`, `--merge` and `--keep`; `git filter-branch`; any history rewrite of a pushed branch |
 | Discarding local work | `git clean`; `git stash clear` and `git stash drop`; `git worktree remove`; `git restore` and `git checkout -- <path>` over uncommitted changes; `git checkout -f`, `git switch -f` and `git switch --discard-changes` |
-| Deleting refs | deleting a local or remote branch (`git branch -d`, `-D`, `git push --delete`, `git push <remote> :<ref>`, `git push --mirror`); deleting a tag locally or remotely; `git update-ref -d` |
+| Deleting refs | deleting a local or remote branch (`git branch -d`, `-D`, `git push --delete`, `git push <remote> :<ref>`, `git push --mirror`, `git push --prune`); deleting a tag locally or remotely; `git update-ref -d` |
 | Dropping what can still be recovered | `git reflog expire`; `git gc --prune=now` |
 | Deleting files | recursive deletion (`rm -r*`, `find -delete`); `git rm`; patch-based deletion, including Codex `apply_patch` deletion |
 | Detaching a remote | removing or rewriting a Git remote URL |

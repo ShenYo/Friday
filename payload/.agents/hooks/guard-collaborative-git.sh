@@ -561,7 +561,7 @@ bare=$(printf '%s' "$command" | tr -d '"\\\\$\n'"'") \
 if ! [[ $bare =~ git|GIT|gh|rm|find ]]; then
   [[ $command =~ \$ ]] || exit 0
   status=0
-  grep -Eq '(push|reset|stash|worktree|branch)[^;|&]*[[:space:]](-[[:alpha:]]*[dDf]|--(force|fo|hard|delete|m|keep|no-verify)|:|\+|drop|clear|remove)' \
+  grep -Eq '(push|reset|stash|worktree|branch)[^;|&]*[[:space:]](-[[:alpha:]]*[dDf]|--(force|fo|hard|delete|m|keep|pru|no-verify)|:|\+|drop|clear|remove)' \
     < <(printf '%s\n' "$bare") || status=$?
   [ "$status" -ne 1 ] || exit 0
 fi
@@ -676,7 +676,7 @@ fi
 # and what to write instead. Searched after them, so that what they refuse keeps
 # its message. One pattern holds them all, which keeps a long command quick.
 spelled=(
-  "push${rest}(-[46nquv]*[df][46dfnquv]*(o[^[:space:];|&]*)?|--(fo(r(c(e-w[a-z-]*)?)?)?|m(i(r(r(o)?)?)?)?)(=${word}*)?|\+${word}+)${end}"
+  "push${rest}(-[46nquv]*[df][46dfnquv]*(o[^[:space:];|&]*)?|--(fo(r(c(e-w[a-z-]*)?)?)?|m(i(r(r(o)?)?)?)?|pru(ne?)?)(=${word}*)?|\+${word}+)${end}"
   "push without that option or the leading +, as in 'git push -u origin <branch>'. A forced push, a remote deletion or a mirror push is the user's to run."
   "reset${rest}--(merge|keep)${end}"
   "write 'git reset --soft <commit>' to move the branch and keep the files, or 'git revert <commit>' to undo a commit. Otherwise ask the user to run it."

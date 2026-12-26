@@ -10,9 +10,9 @@ set -uo pipefail
 [ "$#" -le 1 ] || { echo "usage: $0 [retained-output-directory]" >&2; exit 2; }
 
 source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-base=${1:-${TMPDIR:-/tmp}}
-mkdir -p "$base"
-root=$(cd "$(mktemp -d "$base/friday-update-test.XXXXXX")" && pwd -P)
+. "$source_root/tests/lib/sandbox.sh"
+make_sandbox "${1:-${TMPDIR:-/tmp}}" friday-update-test
+root=$(cd "$sandbox" && pwd -P)
 echo "sandboxes: $root"
 
 fails=0

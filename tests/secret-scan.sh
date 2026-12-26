@@ -18,9 +18,9 @@ set -uo pipefail
 
 source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 workflow="$source_root/payload/.github/workflows/secret-scan.yml"
-base=${1:-${TMPDIR:-/tmp}}
-mkdir -p "$base"
-root=$(mktemp -d "$base/secret-scan-test.XXXXXX")
+. "$source_root/tests/lib/sandbox.sh"
+make_sandbox "${1:-${TMPDIR:-/tmp}}" secret-scan-test
+root=$sandbox
 echo "sandboxes: $root"
 
 fails=0

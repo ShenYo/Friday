@@ -24,3 +24,13 @@ in a scratch clone, and prints `all N passed`.
 in scratch repositories: a new file named like a credential is refused, however
 Git spells its name, and so is a commit whose names or secret rules the hook
 cannot read. It prints `all passed`.
+
+[`tests/sandbox.sh`](../tests/sandbox.sh) proves that no suite touches the
+repository around its output directory. It runs every suite that creates
+repositories with a `git` whose `init` and `clone` fail, inside a scratch
+repository, and compares that repository before and after. A suite under `set -e`
+(`install-smoke`, `pre-commit`) stops at its first fixture there, so for these
+two it proves no more than that. A suite that creates
+repositories makes its directory with `make_sandbox`, from
+[`tests/lib/sandbox.sh`](../tests/lib/sandbox.sh). It takes about two minutes
+and prints `all N passed`.

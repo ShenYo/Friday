@@ -8,7 +8,9 @@
 set -uo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 hooks=${GITHOOKS_DIR:-$repo/payload/.agents/githooks}
-root=$(mktemp -d) || exit 1
+. "$repo/tests/lib/sandbox.sh"
+make_sandbox "${TMPDIR:-/tmp}" pre-push-test
+root=$sandbox
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 total=0
 fails=0

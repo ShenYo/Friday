@@ -7,7 +7,9 @@
 set -euo pipefail
 root=$(cd "$(dirname "$BASH_SOURCE")/.." && pwd)
 hook=$root/payload/.agents/githooks/pre-commit
-work=$(mktemp -d)
+. "$root/tests/lib/sandbox.sh"
+make_sandbox "${TMPDIR:-/tmp}" pre-commit-test
+work=$sandbox
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 failures=0
 

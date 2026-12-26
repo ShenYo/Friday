@@ -361,7 +361,9 @@ claude_launcher=$claude_missing_path_launcher
 claude_decoy_root=$(mktemp -d)
 fixture_roots+=("$claude_decoy_root")
 mkdir -p "$claude_decoy_root/.claude/hooks"
-printf '#!/bin/bash\nexit 0\n' > "$claude_decoy_root/.claude/hooks/guard-collaborative-git.sh"
+# It reads its input, as a real guard does: exiting first could end the writer
+# with SIGPIPE, which pipefail would report as 141.
+printf '#!/bin/bash\ncat >/dev/null\nexit 0\n' > "$claude_decoy_root/.claude/hooks/guard-collaborative-git.sh"
 chmod +x "$claude_decoy_root/.claude/hooks/guard-collaborative-git.sh"
 run_claude_command "$force_push" 2 "permanently agent-prohibited" /bin "$repo_root" CLAUDE_PROJECT_DIR="$claude_decoy_root"
 case "$claude_command_output" in

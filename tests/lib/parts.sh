@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by a suite that runs its independent parts at the same time (#171).
+# Sourced by a suite that runs its independent parts at the same time (#173).
 #
 # run_parts <suite script> <directory> <count> runs the script once per part,
 # as `SUITE_PART=<k> bash <script> <directory>`, for k from 1 to <count>. It

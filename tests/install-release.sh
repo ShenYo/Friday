@@ -45,7 +45,10 @@ root=$sandbox
 fails=0
 total=0
 ok()   { total=$((total + 1)); echo "ok   $1"; }
-fail() { total=$((total + 1)); echo "FAIL $1"; fails=$((fails + 1)); }
+fail() {
+  total=$((total + 1)); echo "FAIL $1"; fails=$((fails + 1))
+  if [ -f "${log:-}" ]; then echo "  rc=${rc:-}, the installer said:"; tail -n 20 "$log" | sed "s/^/  | /"; fi
+}
 check() { local name=$1; shift; if "$@"; then ok "$name"; else fail "$name"; fi; }
 gq() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 

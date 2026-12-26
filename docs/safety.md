@@ -6,6 +6,9 @@
 
 ## Safety model and limits
 
+What this defends against, and what it does not, is in the
+[threat model](threat-model.md). This section is what the guards do.
+
 [`guard-collaborative-git.sh`](../payload/.agents/hooks/guard-collaborative-git.sh)
 runs before every Bash tool call and refuses:
 

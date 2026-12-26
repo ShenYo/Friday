@@ -28,7 +28,7 @@ if [ -z "${SUITE_PART:-}" ]; then
   make_sandbox "${1:-${TMPDIR:-/tmp}}" install-release-test
   echo "sandboxes: $sandbox"
   complete=true
-  run_parts "${BASH_SOURCE[0]}" "$sandbox" 4 || complete=false
+  run_parts "${BASH_SOURCE[0]}" "$sandbox" || complete=false
   total=0 fails=0
   for f in "$sandbox"/part-*.done; do
     if [ -f "$f" ]; then read -r t n < "$f"; total=$((total + t)); fails=$((fails + n)); fi

@@ -12,7 +12,7 @@ source_root=$(cd "$(dirname "$BASH_SOURCE")/.." && pwd)
 . "$source_root/tests/lib/parts.sh"
 if [ -z "${SUITE_PART:-}" ]; then
   make_sandbox "$1" run
-  run_parts "${BASH_SOURCE[0]}" "$sandbox" 4 || exit 1
+  run_parts "${BASH_SOURCE[0]}" "$sandbox" || exit 1
   echo "PASS: live payload, preview states, self-check, idempotence, conflict/type/symlink gates, arguments and prerequisites"
   echo "Retained fixture evidence: $sandbox"
   exit 0
@@ -547,7 +547,8 @@ expect_guard 2 "Bash: a blank command" "$(bash_payload '   ')"
 # A long command is scanned in near-linear time. Six thousand distinct
 # redirection targets took 52 s with the earlier de-duplication and about 2 s
 # now on bash 3.2 (macOS); the blank-command check once took minutes on its
-# own. The alarm turns a regression into a FAIL rather than a hang. The
+# own. The alarm turns a regression into a FAIL rather than a hang; it leaves
+# room for a machine that also runs the suite's other parts. The
 # collaborative-Git guard shares the blank-command check, so it is timed too.
 long=
 for ((n = 0; n < 6000; n++)); do long="$long printf x > out$n.log;"; done
@@ -572,10 +573,10 @@ for long_guard in guard-protected-paths.sh guard-collaborative-git.sh; do
   [ "$long_text" = "$escapes" ] && [ "$long_guard" = guard-collaborative-git.sh ] && continue
   set +e
   long_output=$(other_payload "$long_text" "$fr/sub" \
-    | (cd "$fr/sub" && perl -e 'alarm 20; exec @ARGV' "$fr/.agents/hooks/$long_guard") 2>&1)
+    | (cd "$fr/sub" && perl -e 'alarm 40; exec @ARGV' "$fr/.agents/hooks/$long_guard") 2>&1)
   long_exit=$?
   set -e
-  [ "$long_exit" -eq 0 ] || { echo "FAIL: $long_guard returned $long_exit (142 is the 20s alarm) for a ${#long_text}-character command: $long_output" >&2; exit 1; }
+  [ "$long_exit" -eq 0 ] || { echo "FAIL: $long_guard returned $long_exit (142 is the 40s alarm) for a ${#long_text}-character command: $long_output" >&2; exit 1; }
 done
 done
 rmdir "$fr/sub"

@@ -60,7 +60,8 @@ snap() { # <directory>
 run_suite() { # <name>
   local outer="$root/$1"
   snap "$outer" > "$outer.before" 2>&1
-  (cd "$outer" && SHIM_LOG="$outer.shim" TMPDIR="$outer/tmp" PATH="$root/shim:$PATH" \
+  # The suite must set the ceiling itself, not inherit the one set above.
+  (cd "$outer" && unset GIT_CEILING_DIRECTORIES && SHIM_LOG="$outer.shim" TMPDIR="$outer/tmp" PATH="$root/shim:$PATH" \
     bash "$suites/$1.sh" out) > "$outer.log" 2>&1 < /dev/null
   snap "$outer" > "$outer.after" 2>&1
 }
@@ -68,16 +69,42 @@ run_suite() { # <name>
 names=()
 for f in "$suites"/*.sh; do
   n=$(basename "$f" .sh)
-  [ "$n" != sandbox ] || continue
-  if grep -qE 'git .*(init|clone) -q' "$f"; then names+=("$n"); fi
+  # auto-merge-hook only names these commands, as text for the guard to judge.
+  case "$n" in sandbox|auto-merge-hook) continue ;; esac
+  if grep -qE '(^|[^[:alnum:]_-])git .*(init|clone)( |$)' "$f"; then names+=("$n"); fi
 done
 [ "${#names[@]}" -gt 0 ] || { echo "no suite creates a repository" >&2; exit 1; }
 for n in "${names[@]}"; do make_outer "$root/$n"; run_suite "$n" & done
 wait
 for n in "${names[@]}"; do
+  check "$n: it calls make_sandbox" grep -q '^make_sandbox ' "$suites/$n.sh"
   check "$n: its git init or clone was made to fail" test -s "$root/$n.shim"
   check "$n: the repository around the output directory is unchanged" cmp "$root/$n.before" "$root/$n.after"
 done
+
+# The helper by itself, called from inside a repository.
+helper() { # <directory to start in> [NAME=value]
+  local dir=$1; shift
+  (cd "$dir" && unset GIT_CEILING_DIRECTORIES && env "$@" bash -c '
+    . "$1/lib/sandbox.sh"; make_sandbox out helper
+    ! git -C "$sandbox" rev-parse --git-dir && printf "sandbox=%s\n" "$sandbox"' _ "$suites") 2>&1
+}
+makes()   { helper "$@" | grep -q '^sandbox=/'; }
+refuses() { ! helper "$@" > "$root/refused" && grep -q "$why" "$root/refused"; }
+make_outer "$root/helper"
+make_outer "$root/co:lon"
+check "helper: a relative directory gives an absolute sandbox" makes "$root/helper"
+check "helper: an inherited GIT_DIR does not reach the sandbox" makes "$root/helper" "GIT_DIR=$root/helper/.git"
+why='Git still finds a repository'
+check "helper: a path the ceiling cannot hold is refused" refuses "$root/co:lon"
+if [ -d "$root/HELPER" ]; then
+  check "helper: a path typed in another case" makes "$root/HELPER"
+else
+  echo "skip helper: a path typed in another case (this disk tells cases apart)"
+fi
+rm -r "$root/helper/out" && : > "$root/helper/out"
+why='cannot make a sandbox'
+check "helper: it stops when the directory cannot be made" refuses "$root/helper"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

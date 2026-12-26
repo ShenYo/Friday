@@ -15,15 +15,32 @@
 # as v1.0.0 and v1.0.1 do. INSTALL_UNDER_TEST=<path> runs the suite against
 # another install.sh, which is how a case is shown to fail on the old one.
 # Sandboxes are left in place under the printed directory.
+# The cases run in four parts at the same time (tests/lib/parts.sh), each in a
+# directory of its own under it. A case uses nothing an earlier one made.
 set -uo pipefail
 [ "$#" -le 1 ] || { echo "usage: $0 [retained-output-directory]" >&2; exit 2; }
 
 source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 installer=${INSTALL_UNDER_TEST:-$source_root/install.sh}
 . "$source_root/tests/lib/sandbox.sh"
-make_sandbox "${1:-${TMPDIR:-/tmp}}" install-release-test
+. "$source_root/tests/lib/parts.sh"
+if [ -z "${SUITE_PART:-}" ]; then
+  make_sandbox "${1:-${TMPDIR:-/tmp}}" install-release-test
+  echo "sandboxes: $sandbox"
+  complete=true
+  run_parts "${BASH_SOURCE[0]}" "$sandbox" 4 || complete=false
+  total=0 fails=0
+  for f in "$sandbox"/part-*.done; do
+    if [ -f "$f" ]; then read -r t n < "$f"; total=$((total + t)); fails=$((fails + n)); fi
+  done
+  echo ""
+  if [ "$fails" -ne 0 ]; then echo "$fails of $total FAILED"; exit 1; fi
+  $complete || { echo "a part did not complete; $total checks reported" >&2; exit 1; }
+  echo "all $total passed"
+  exit 0
+fi
+make_sandbox "$1" "part-$SUITE_PART"
 root=$sandbox
-echo "sandboxes: $root"
 
 fails=0
 total=0
@@ -174,6 +191,8 @@ ok_with() { rc_is 0 && has "$1" "$log"; }
 # friday-lock, pinned to a release the way a propagation run pins it, reads the target in sync.
 lock_in_sync() { FRIDAY_TREE=$(git -C "$kit" rev-parse "$1^{commit}") bash "$kit/bin/friday-lock" check "$2" | grep -q 'status: in sync'; }
 
+if [ "$SUITE_PART" = 1 ]; then # cases 1-5
+
 # 1. The default is the newest release, however the checkout stands.
 new_kit; new_target c1; dirty_kit
 before=$(kit_state)
@@ -247,6 +266,10 @@ gq -C "$kit" tag -a v1.2.0 -m "only here"
 inst --release v1.2.0 "$t"
 check "local only: refused, not on origin" refused_with 'not on origin'
 check "local only: nothing was written" untouched "$t"
+
+fi
+
+if [ "$SUITE_PART" = 2 ]; then # cases 5b-7
 
 # 5b. The default is the highest release tag on origin, not among the local tags (#82):
 #     a fork that fetched upstream's tags must not install upstream's release.
@@ -335,6 +358,10 @@ new_kit; new_target c10c
 inst_as /nonexistent 0000000000000000000000000000000000000000 v9.9.9 --working-tree "$t"
 check "--working-tree: a caller's FRIDAY_TREE and FRIDAY_KIT_ROOT are ignored" bash -c "[ $rc -eq 0 ] && [ -f '$t/.friday-lock.json' ]"
 check "--working-tree: and so is a caller's FRIDAY_RELEASE (a clean checkout names its own release)" lock_is .friday.tag v1.1.0
+
+fi
+
+if [ "$SUITE_PART" = 3 ]; then # cases 8-14
 
 # 8. Prerequisites and the kit itself.
 new_kit; new_target c11
@@ -502,6 +529,10 @@ inst_as "$kit" "$tc" v1.1.0 --as-release v1.1.0 "$t"
 check "--as-release over the release's own bytes: installs" rc_is 0
 check "--as-release over the release's own bytes: the lock names the release" lock_is .friday.tag v1.1.0
 
+fi
+
+if [ "$SUITE_PART" = 4 ]; then # cases 15-17
+
 # 15. Two tags on one commit: the lock keeps the one that was asked for.
 new_kit; new_target s1
 gq -C "$kit" tag -a v1.1.1 -m "release v1.1.1"; git -C "$kit" push -q origin refs/tags/v1.1.1
@@ -539,10 +570,6 @@ check "no local main: refused, told to create it" refused_with 'no local main'
 check "no local main: nothing was written" untouched "$t"
 kit_dir=
 
-echo ""
-if [ "$fails" -eq 0 ]; then
-  echo "all $total passed"
-else
-  echo "$fails of $total FAILED"
-  exit 1
 fi
+part_done "$1" "$total $fails"
+[ "$fails" -eq 0 ]

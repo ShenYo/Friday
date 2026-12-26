@@ -20,9 +20,9 @@ set -uo pipefail
 
 source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 installer=${INSTALL_UNDER_TEST:-$source_root/install.sh}
-base=${1:-${TMPDIR:-/tmp}}
-mkdir -p "$base"
-root=$(mktemp -d "$base/install-release-test.XXXXXX")
+. "$source_root/tests/lib/sandbox.sh"
+make_sandbox "${1:-${TMPDIR:-/tmp}}" install-release-test
+root=$sandbox
 echo "sandboxes: $root"
 
 fails=0
@@ -35,9 +35,6 @@ gq() { git -c user.name=t -c user.email=t@example.invalid "$@"; }
 # Hermetic: no global or system Git config, and a fixed identity. An empty
 # global config of our own keeps a core.hooksPath on the machine out of targets.
 export GIT_CONFIG_GLOBAL="$root/global.gitconfig" GIT_CONFIG_NOSYSTEM=1
-# A scratch directory kept inside some other checkout must not make the copy of
-# Friday that has no .git of its own look like part of it.
-export GIT_CEILING_DIRECTORIES="$root"
 : > "$GIT_CONFIG_GLOBAL"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid

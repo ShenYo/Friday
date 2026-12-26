@@ -42,6 +42,7 @@ jobs:
           - pre-push
           - readme-parity
           - ruleset
+          - sandbox
           - secret-scan
           - setup
     runs-on: ubuntu-latest
@@ -98,7 +99,7 @@ jobs:
         run: |
           shellcheck --version | head -2
           shellcheck --severity=error \
-            install.sh bin/friday-lock bin/friday-propagate bin/friday-seed-check tests/*.sh \
+            install.sh bin/friday-lock bin/friday-propagate bin/friday-seed-check tests/*.sh tests/lib/*.sh \
             payload/.agents/hooks/*.sh payload/.agents/bin/*.sh payload/.agents/bin/check-auto-merge payload/.agents/bin/friday-check payload/.agents/bin/friday-sync payload/.agents/githooks/*
 
   gitleaks:

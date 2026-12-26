@@ -13,10 +13,9 @@ adapter=$(cd "$(dirname "$adapter")" && pwd)/$(basename "$adapter")
 seed_hooks="$source_root/payload/.agents/hooks.json"
 launcher_sh=${LAUNCHER_SH:-/bin/sh}
 
-base=${1:-${TMPDIR:-/tmp}}
-mkdir -p "$base"
-root=$(mktemp -d "$base/agy-adapter-test.XXXXXX")
-root=$(cd "$root" && pwd)
+. "$source_root/tests/lib/sandbox.sh"
+make_sandbox "${1:-${TMPDIR:-/tmp}}" agy-adapter-test
+root=$sandbox
 echo "sandboxes: $root"
 
 fails=0

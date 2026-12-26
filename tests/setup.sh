@@ -12,12 +12,10 @@ set -uo pipefail
 
 source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 setup_script=${SETUP_UNDER_TEST:-$source_root/payload/.agents/bin/setup.sh}
-base=${1:-${TMPDIR:-/tmp}}
-mkdir -p "$base"
-root=$(cd "$(mktemp -d "$base/setup-test.XXXXXX")" && pwd -P)
+. "$source_root/tests/lib/sandbox.sh"
+make_sandbox "${1:-${TMPDIR:-/tmp}}" setup-test
+root=$(cd "$sandbox" && pwd -P)
 echo "sandboxes: $root"
-# Let "outside a work tree" be outside one even when $base is inside a repository.
-export GIT_CEILING_DIRECTORIES="$root"
 # A global core.hooksPath on the machine running this would count as set; a
 # global config of our own, empty unless a case fills it, keeps the cases alone.
 export GIT_CONFIG_GLOBAL="$root/global.gitconfig"

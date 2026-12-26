@@ -60,16 +60,16 @@ Take the first row that fits:
 
 | The gap | Severity |
 | --- | --- |
-| A command or a write gets a weaker answer than on the base branch (refused to asked, or either to allowed), in any spelling, and the owner has not accepted that | must-fix |
-| An ordinary spelling gets a weaker answer than the safety boundary or the consumer's `protected-paths.conf` gives it, and the base branch does not list it as passing | must-fix |
+| A command or a write that the safety boundary or `protected-paths.conf` restricts gets a weaker answer than on the base branch (refused to asked, or either to allowed), in any spelling, and the owner has not accepted that | must-fix |
+| An ordinary spelling gets a weaker answer, from the guards and hooks together, than the safety boundary or the consumer's `protected-paths.conf` gives it, and the base branch does not list it as passing | must-fix |
 | A hook lets through refs or content that it is documented to refuse, under ordinary Git configuration | must-fix |
 | A guard lets commands through when it fails itself, where the CLI would have let it refuse | must-fix |
 | An install or a sync could overwrite a consumer's own file | must-fix |
-| A document, a message or the self-check promises protection that is not there | must-fix |
+| A document, a message or the self-check says that a form is refused, and it passes. A form merely missing from the list of what neither layer enforces is no such promise | must-fix |
 | Everyday work is refused, and the message does not say how to write it instead | must-fix |
 | Everyday work is refused, and the message does say | should-fix |
 | A contrived spelling passes, as it did on the base branch | should-fix: refuse the whole form where that costs no everyday command, else add it to the list of what neither layer enforces |
-| An ordinary spelling passes that the base branch lists | should-fix: close it, or open an issue for it |
+| An ordinary spelling passes that the base branch lists | should-fix: close it, or name the issue that tracks it, opening one if there is none |
 
 Adding an ordinary spelling to that list does not settle a must-fix. It accepts a
 gap, and only the owner does that: ask, and say so in the pull request. That the

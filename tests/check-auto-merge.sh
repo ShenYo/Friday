@@ -25,9 +25,11 @@ chmod +x "$tree/.agents/bin/check-auto-merge"
 cat > "$work/stubbin/gh" <<'STUB'
 #!/bin/bash
 # gh api <endpoint> [-H ...]: answer from $SCEN/<endpoint, with / and ? as _>.
+# Like gh 2.108, it ends with a hint on standard error, whatever the answer.
+trap 'printf "hint: to wait for this, use:\n    gh event listen\n" >&2' EXIT
 [ "$1" = api ] || { echo "stub gh: only api" >&2; exit 2; }
 f=$SCEN/$(printf '%s' "$2" | tr '/?' '__')
-if [ -e "$f.fail" ]; then cat "$f.fail" >&2; exit 1; fi
+if [ -e "$f.fail" ]; then [ ! -e "$f" ] || cat "$f"; cat "$f.fail" >&2; exit 1; fi
 if [ -e "$f" ]; then cat "$f"; exit 0; fi
 echo "gh: Not Found (HTTP 404)" >&2; exit 1
 STUB
@@ -99,6 +101,10 @@ scenario; echo off > "$SCEN/$optout"; expect_fail "opt-out off" "opt-out: .agent
 scenario; echo "gh: No commit found for the ref main (HTTP 404)" > "$SCEN/$optout.fail"; expect_fail "opt-out ref not found" "opt-out: cannot read .agents/auto-merge on main"
 scenario; echo maybe > "$SCEN/$optout"; expect_fail "opt-out unknown value" "opt-out: .agents/auto-merge on main must say on or off"
 scenario; echo "gh: Server Error (HTTP 500)" > "$SCEN/$optout.fail"; expect_fail "opt-out unreadable" "opt-out: cannot read .agents/auto-merge on main"
+expect_fail "opt-out error names what gh said" "on main: Server Error (HTTP 500)"
+scenario; printf 'error connecting to api.github.com\ncheck your internet connection\n' > "$SCEN/$optout.fail"; expect_fail "opt-out offline" "on main: error connecting to api.github.com"
+scenario; printf 'error connecting to api.github.com\ncheck your internet connection\n' > "$SCEN/repos_o_r_pulls_7.fail"; expect_fail "offline" "pulls/7: error connecting to api.github.com"
+scenario; printf 'off # Not Found (HTTP 404)' > "$SCEN/$optout"; echo "unexpected EOF" > "$SCEN/$optout.fail"; expect_fail "opt-out broken off after a 404 in the file" "on main: unexpected EOF"
 scenario; expect_fail "GH_TOKEN set" "token: GH_TOKEN is set" GH_TOKEN=value-one-0001
 case $out in *value-one-0001*) echo "FAIL: a token value was printed"; failures=$((failures + 1)) ;; esac
 scenario; expect_fail "GITHUB_TOKEN set" "token: GITHUB_TOKEN is set" GITHUB_TOKEN=value-two-0002
@@ -169,8 +175,8 @@ PY
 mutate optout-off "opt-out off" 'off) fail "opt-out: .agents/auto-merge on $base says off" ;;' 'off) ;;'
 mutate optout-garbage "opt-out unknown value" '*) fail "opt-out: .agents/auto-merge on $base must say on or off" ;;' '*) ;;'
 mutate optout-error "opt-out unreadable" '*) fail "opt-out: cannot read' '*) optout=on; true "opt-out: cannot read'
-mutate optout-ref404 "opt-out ref not found" '*"Not Found (HTTP 404)"*) optout=on ;;' '*"(HTTP 404)"*) optout=on ;;'
-mutate optout-404 "every condition holds" '*"Not Found (HTTP 404)"*) optout=on ;;' '*"Not Found (HTTP 404)"*) optout=off ;;'
+mutate optout-ref404 "opt-out ref not found" '"Not Found (HTTP 404)") optout=on ;;' '*"(HTTP 404)"*) optout=on ;;'
+mutate optout-404 "every condition holds" '"Not Found (HTTP 404)") optout=on ;;' '"Not Found (HTTP 404)") optout=off ;;'
 mutate token-gh "GH_TOKEN set" 'for name in GH_TOKEN GITHUB_TOKEN; do' 'for name in GITHUB_TOKEN; do'
 mutate token-github "GITHUB_TOKEN set" 'for name in GH_TOKEN GITHUB_TOKEN; do' 'for name in GH_TOKEN; do'
 mutate tools "gh missing" 'command -v "$tool" >/dev/null 2>&1 || fail' 'true || fail'
@@ -186,6 +192,9 @@ mutate bypass "agent can bypass" '= never ] \' '= never ] || true \'
 mutate codeowners-owner "CODEOWNERS names another owner" '[ "$have" = "$want" ] \' '[ "$have" = "$have" ] \'
 mutate role "acting login is admin" '= write ] \' '= write ] || true \'
 mutate api-error "403 from the rules API" 'fail "$label: cannot read $endpoint:' 'true "$label: cannot read $endpoint:'
+mutate hint-in-answer "every condition holds" 'gh api "$@" 2>&1 >&3 3>&-' 'gh api "$@" >&3 2>&3 3>&-'
+mutate error-line "opt-out error names what gh said" "sed -n '/./{p;q;}'" 'tail -n 1'
+mutate error-body "opt-out broken off after a 404 in the file" 'optout_out=${optout_out##*$'"'\001'"'}' ':'
 mutate base-rules "base develop, only develop has rules" 'api rules "repos/$repo/rules/branches/$base_enc?per_page=100"' 'api rules "repos/$repo/rules/branches/main?per_page=100"'
 mutate base-codeowners "base develop, only develop has rules" 'CODEOWNERS?ref=$base_enc"' 'CODEOWNERS?ref=main"'
 mutate base-optout "base develop opt-out off" 'auto-merge?ref=$base_enc"' 'auto-merge?ref=main"'

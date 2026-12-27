@@ -771,8 +771,11 @@ elif [ "$hooks_path" != .agents/githooks ]; then
   fail "core.hooksPath is '$hooks_path', not .agents/githooks — the commit-time hooks in this repository would not run, and something else would"
 fi
 
-githook_lab=$(mktemp -d)
-fixture_roots+=("$githook_lab")
+# The remotes of the pre-push probes stand beside the lab, so the lab has a parent of
+# its own: straight under the temporary directory, two checks at once would share them.
+githook_root=$(mktemp -d)
+fixture_roots+=("$githook_root")
+githook_lab=$githook_root/lab
 git init -q "$githook_lab"
 git -C "$githook_lab" config user.email agent@local
 git -C "$githook_lab" config user.name agent
@@ -1141,8 +1144,10 @@ printf '%s\n' CLAUDE.md 'deploy/*' 'CLAUDE notes.md' keep.md.bak locked sub/a/b/
 protected_lab=$(cd -P "$protected_lab" && pwd -P)
 # An alarm turns a hung scan into a failure rather than a stalled check, where
 # perl is there to set one.
+# 40 s: the slowest case takes about 5 s alone and 19 to 24 s on a busy machine, and
+# the slow scans it guards against took 42 s and more on the same machine.
 protected_alarm=()
-if command -v perl >/dev/null 2>&1; then protected_alarm=(perl -e 'alarm 20; exec @ARGV'); fi
+if command -v perl >/dev/null 2>&1; then protected_alarm=(perl -e 'alarm 40; exec @ARGV'); fi
 protected_guard_run() { # <command> -> sets protected_exit
   local payload
   # From stdin, not --arg: a long command overflows one argv string on Linux.

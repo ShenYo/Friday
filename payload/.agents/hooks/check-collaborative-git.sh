@@ -771,8 +771,11 @@ elif [ "$hooks_path" != .agents/githooks ]; then
   fail "core.hooksPath is '$hooks_path', not .agents/githooks — the commit-time hooks in this repository would not run, and something else would"
 fi
 
-githook_lab=$(mktemp -d)
-fixture_roots+=("$githook_lab")
+# The remotes of the pre-push probes stand beside the lab, so the lab has a parent of
+# its own: straight under the temporary directory, two checks at once would share them.
+githook_root=$(mktemp -d)
+fixture_roots+=("$githook_root")
+githook_lab=$githook_root/lab
 git init -q "$githook_lab"
 git -C "$githook_lab" config user.email agent@local
 git -C "$githook_lab" config user.name agent

@@ -790,6 +790,7 @@ printf -v filler '%0600d' 0
 for command in \
   "git submodule foreach bash -c 'git push origin \$(cat b) -f'" \
   "git submodule foreach sh -c 'git push origin \$(git branch --show-current) --force'" \
+  $'bash -c \'cd x\ngit push origin $(git branch | head -1) -f\'' \
   "git submodule foreach sh -c 'git reset \$(cat b) --hard'" \
   "git submodule foreach bash -c 'git commit \$(cat o) --no-verify -m x'" \
   "git submodule foreach bash -c 'rm \$(cat o) -rf'" \

@@ -45,12 +45,16 @@ for name in GH_TOKEN GITHUB_TOKEN; do
   fi
 done
 
-# ask <endpoint> [gh api args]: print GitHub's answer, and after it, only when gh
-# fails, what gh says. gh also writes hints to standard error when it succeeds
-# (2.108 does), and they must not end up in the answer.
+# ask <endpoint> [gh api args]: print GitHub's answer. When gh fails, print after a
+# \001 the reason it gives: its own summary, `gh: <message> (HTTP <status>)`, or
+# else its first line, as when it is offline. gh also writes hints to standard
+# error when it succeeds (2.108 does), and they must not end up in the answer.
 ask() {
   local said
-  { said=$(gh api "$@" 2>&1 >&3 3>&-); } 3>&1 || { printf '\n%s' "$said"; return 1; }
+  { said=$(gh api "$@" 2>&1 >&3 3>&-); } 3>&1 && return 0
+  said=$(printf '%s\n' "${said##*gh: }" | sed -n '/./{p;q;}' | cut -c1-160)
+  printf '\001%s' "${said:-gh api failed}"
+  return 1
 }
 
 # api <label> <endpoint> [gh api args]: put the body in $body, or fail naming
@@ -60,10 +64,7 @@ api() {
   local label=$1 endpoint=$2 out
   shift 2
   if ! out=$(ask "$endpoint" "$@"); then
-    # gh gives its own one-line summary, `gh: <message> (HTTP <status>)`.
-    out=${out##*gh: }
-    out=$(printf '%s' "$out" | sed -n 1p | cut -c1-160)
-    fail "$label: cannot read $endpoint: ${out:-gh api failed}"
+    fail "$label: cannot read $endpoint: ${out##*$'\001'}"
   fi
   body=$out
 }
@@ -85,11 +86,12 @@ base_enc=$(jq -rn --arg b "$base" '$b | @uri') \
 # (404) enables; `on` enables; `off` and anything else fail.
 if ! optout_out=$(ask "repos/$repo/contents/.agents/auto-merge?ref=$base_enc" \
   -H 'Accept: application/vnd.github.raw'); then
+  optout_out=${optout_out##*$'\001'}
   case $optout_out in
     # Only a missing file is `on`. GitHub also answers (HTTP 404) for a ref it
     # cannot find ("No commit found for the ref ..."), and that must fail.
-    *"Not Found (HTTP 404)"*) optout=on ;;
-    *) fail "opt-out: cannot read .agents/auto-merge on $base: $(printf '%s' "${optout_out##*gh: }" | sed -n 1p | cut -c1-160)" ;;
+    "Not Found (HTTP 404)") optout=on ;;
+    *) fail "opt-out: cannot read .agents/auto-merge on $base: $optout_out" ;;
   esac
 else
   optout=$(printf '%s' "$optout_out" | tr -d '[:space:]')

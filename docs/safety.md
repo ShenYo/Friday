@@ -21,6 +21,9 @@ runs before every Bash tool call and refuses:
   `gh api -X DELETE`, with or without `gh` flags such as `-R` before or between
   the subcommand words (spellings that still pass are listed under
   [what neither layer enforces](../payload/.agents/docs/git-guideline/safety-boundary.md#what-neither-layer-enforces))
+- the other operations in the
+  [prohibitions table](../payload/.agents/docs/git-guideline/safety-boundary.md#permanent-agent-prohibited-operations),
+  in their ordinary spellings
 - any recursive `rm` (`-r`, `-R`, `--recursive`), parsed so that a path after
   `--` cannot smuggle one past
 

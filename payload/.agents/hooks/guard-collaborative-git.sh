@@ -339,9 +339,11 @@ split_program='
 # substitution as -x in the word that holds it, a comment or the body of a
 # heredoc not at all. With texts set, a quoted text that runs as a command (an
 # alias given with -c or set with git config, rebase --exec, submodule foreach,
-# bash, sh or zsh with -c) is also written on a line of its own. Types: c
-# command, a arithmetic, l array, q double quotes, s single quotes, e $ quotes,
-# h the body of an unquoted heredoc.
+# bash, sh or zsh with -c) is also written apart, each of its lines after \002,
+# and a line that is only \002 ends it: the caller walks it again as a command
+# of its own. One that git itself is given is written on a line of its own as
+# well, only unquoted. Types: c command, a arithmetic, l array, q double quotes,
+# s single quotes, e $ quotes, h the body of an unquoted heredoc.
 function push(t, cl) { d++; type[d] = t; close_[d] = cl; n[d] = 0; tail[d] = ""; blank[d] = 0; par[d] = 0; brace[d] = 0; keep[d] = "" }
 # A frame keeps its text in chunks: one string that grows would be quadratic.
 function add(x) { tail[d] = tail[d] x; if (length(tail[d]) > 200) { piece[d, ++n[d]] = tail[d]; tail[d] = "" } }
@@ -378,26 +380,36 @@ function run_end(closed,   i) {  # a quote that is never closed hides nothing
   else for (i = 1; i <= helds; i++) printf "%s", closed ? plain(held[i]) : held[i]
   inner = ""; helds = 0; wide = 0
 }
-function run_text(   p, i, shell, x) {  # the frame above d is a quoted text with a blank
+function run_text(   p, i, shell, git, set, prefix, x) {  # the frame above d is a quoted text with a blank
   p = (n[d] ? piece[d, n[d]] : "") tail[d]
   if (!index(p, "rebase") && !index(p, "foreach") && !index(p, "-c") && !index(p, "alias.") && p !~ /sh[ \t]/) return
   sub(/^.*[;|&\n]/, "", p)
-  shell = p ~ /(^|[^A-Za-z0-9_.-])(ba|z)?sh([ \t]+([-+][A-Za-z]*[oO][ \t]+[A-Za-z_]+|[-+][^ \t]+))*[ \t]+-[A-Za-z]*c([ \t]+-[-A-Za-z]*)*[ \t]*$/
-  if (!shell && p !~ /(^|[^A-Za-z0-9_-])git[ \t]/) return
+  shell = p ~ /(^|[^A-Za-z0-9_.-])(ba|z)?sh([ \t]+([-+][A-Za-z]*[oO][ \t]+[A-Za-z_]+|[-+][^ \t]+))*[ \t]+-[A-Za-z]*c[A-Za-z]*([ \t]+-[-A-Za-z]*)*[ \t]*$/
+  git = p ~ /(^|[^A-Za-z0-9_-])git[ \t]/
+  if (!shell && !git) return
   piece[d + 1, ++n[d + 1]] = tail[d + 1]; tail[d + 1] = ""
-  if (!shell) {
-    if (p ~ /[ \t]-c[ \t]*$/ && sub(/^alias\.[^=]*=/, "", piece[d + 1, 1]) || p ~ /[ \t]-c[ \t]*alias\.[^= \t]*=$/ ||
-        p ~ /[ \t]config[ \t](.*[ \t])?alias\.[^= \t]+[ \t]+$/) {
-      if (!sub(/^!/, "", piece[d + 1, 1])) printf "git "
-    } else if (p !~ /[ \t]rebase[ \t](.*[ \t])?(-[a-z]*x|--exec)[= \t]*$/ && p !~ /[ \t]submodule[ \t](.*[ \t])?foreach[ \t]/) return
+  if (git) {
+    if (p ~ /[ \t]-c[ \t]*$/ && sub(/^alias\.[^=]*=/, "", piece[d + 1, 1]) || p ~ /[ \t]-c[ \t]*alias\.[^= \t]*=$/) {
+      if (!sub(/^!/, "", piece[d + 1, 1])) prefix = "git "
+    } else if (p ~ /[ \t]config[ \t](.*[ \t])?alias\.[^= \t]+[ \t]+$/) {
+      set = 1  # only walked
+      if (!sub(/^!/, "", piece[d + 1, 1])) prefix = "git "
+    } else if (p !~ /[ \t]rebase[ \t](.*[ \t])?(-[a-z]*x|--exec)[= \t]*$/ && p !~ /[ \t]submodule[ \t](.*[ \t])?foreach[ \t]/) git = 0
   }
+  if (!shell && !git) return
+  if (git && !set) {
+    printf "%s", prefix
+    for (i = 1; i <= n[d + 1]; i++) run_out(piece[d + 1, i])
+    run_end(0)
+    printf "\n"
+  }
+  printf "\002%s", prefix
   for (i = 1; i <= n[d + 1]; i++) {
     x = piece[d + 1, i]
-    if (shell) gsub(/[()]/, ";", x)  # a parenthesis ends a command there
-    run_out(x)
+    gsub(/\n/, "\n\002", x)
+    printf "%s", x
   }
-  run_end(0)
-  printf "\n"
+  printf "\n\002\002\n"
 }
 function flush(   i) { for (i = 1; i <= n[d]; i++) printf "%s", piece[d, i]; printf "%s\n", tail[d]; n[d] = 0; tail[d] = "" }
 function pop(   i, t) {
@@ -422,6 +434,11 @@ function open(t, cl, isSub) { if (!isSub) add(";"); push(t, cl); sub_[d] = isSub
 BEGIN { d = 0; push("c", ""); hn = 0; hi = 0; prev = "\n" }
 $0 == "" { next }
 $0 != "\001\001" { ch[++len] = $0; next }
+len == 1 && ch[1] == "\002" {  # one text has ended: the next starts afresh
+  while (d > 0) pop()
+  push("c", ""); hn = 0; hi = 0; skipping = 0; len = 0; prev = "\n"
+  next
+}
 {  # one line of the command has been read
   first = 1
   if (type[d] == "h" || skipping) {
@@ -561,7 +578,7 @@ bare=$(printf '%s' "$command" | tr -d '"\\\\$\n'"'") \
 if ! [[ $bare =~ git|GIT|gh|rm|find ]]; then
   [[ $command =~ \$ ]] || exit 0
   status=0
-  grep -Eq '(push|reset|stash|worktree|branch)[^;|&]*[[:space:]](-[[:alpha:]]*[dDf]|--(force|fo|hard|delete|m|keep|pru|no-verify)|:|\+|drop|clear|remove)' \
+  grep -Eq '(push|reset|stash|worktree|branch)[^;|&]*[[:space:]](-[[:alpha:]]*[dDf]|--(force|fo|hard|de|m|keep|pru|no-veri)|:|\+|drop|clear|remove)' \
     < <(printf '%s\n' "$bare") || status=$?
   [ "$status" -ne 1 ] || exit 0
 fi
@@ -572,11 +589,29 @@ texts=''
 if [[ $bare =~ rebase|foreach|alias|sh[[:space:]]+[-+] ]]; then texts=1; fi
 special=$'[\\\\\'"$()}`<>#;|&\001]'
 split_copy=$(printf '%s\n' "$command" \
-  | sed -e "s/$special/\\
+  | sed -e $'s/\002//g' -e "s/$special/\\
 &\\
 /g" -e $'s/$/\\\n\001\001/' \
   | awk -v texts="$texts" "$split_program") \
   || block "cannot split the command; refusing it."
+# The texts that run as commands are walked in their turn, substitutions and
+# groups included, and the result joins the copy. Once: a text quoted again
+# inside one stays a quoted word.
+if [ -n "$texts" ]; then
+  run_texts=$(printf '%s\n' "$split_copy" | sed -n $'s/^\002//p') \
+    || block "cannot split the command; refusing it."
+  if [ -n "$run_texts" ]; then
+    walked=$(printf '%s\n' "$run_texts" \
+      | sed -e "s/$special/\\
+&\\
+/g" -e $'s/$/\\\n\001\001/' \
+      | awk -v texts='' "$split_program") \
+      || block "cannot split the command; refusing it."
+    split_copy=$(printf '%s\n' "$split_copy" | sed $'/^\002/d') \
+      || block "cannot split the command; refusing it."
+    split_copy+=$'\n'$walked
+  fi
+fi
 check_gh_raw "$split_copy"
 # The rm rule above reads the first `rm` only, so the copy gets it as a pattern:
 # a recursive option before any `--`.
@@ -637,8 +672,9 @@ if [[ $plain_copy =~ git-$git_word ]]; then
   value='[[:space:]]+[^[:space:];|&]+'
   dash='[[:space:]]+-[^[:space:];|&]*'
   wrapper="sudo(${dash}|[[:space:]]+(-[[:alnum:]]*[CDRTUghprtu]|--(user|group|chdir|host|prompt|role|type))${value})*"
-  wrapper+="|env(${dash}|[[:space:]]+(-[[:alnum:]]*[CPSu]|--(chdir|unset))${value}|[[:space:]]+[[:alpha:]_][[:alnum:]_]*=[^[:space:];|&]*)*"
-  wrapper+="|timeout(${dash}|[[:space:]]+(-[[:alnum:]]*[ks]|--(kill-after|signal))${value})*[[:space:]]+[0-9.]+[smhd]?"
+  wrapper+="|env(${dash}|[[:space:]]+(-[[:alnum:]]*[CPSu]|--(chdir|unset))${value})*"
+  # The duration is any one word: it may come from a variable.
+  wrapper+="|timeout(${dash}|[[:space:]]+(-[[:alnum:]]*[ks]|--(kill-after|signal))${value})*${value}"
   wrapper+="|xargs(${dash}|[[:space:]]+(-[[:alnum:]]*[EIJLPRSadns]|--(arg-file|delimiter|max-args|max-procs))${value})*"
   # One list of what may stand before it: two repeated groups would be searched
   # many times over.
@@ -676,8 +712,10 @@ fi
 # and what to write instead. Searched after them, so that what they refuse keeps
 # its message. One pattern holds them all, which keeps a long command quick.
 spelled=(
-  "push${rest}(-[46nquv]*[df][46dfnquv]*(o[^[:space:];|&]*)?|--(fo(r(c(e-w[a-z-]*)?)?)?|m(i(r(r(o)?)?)?)?|pru(ne?)?)(=${word}*)?|\+${word}+)${end}"
-  "push without that option or the leading +, as in 'git push -u origin <branch>'. A forced push, a remote deletion or a mirror push is the user's to run."
+  "push${rest}(-[46nquv]*[df][46dfnquv]*(o[^[:space:];|&]*)?|--(fo(r(c(e-w[a-z-]*)?)?)?|m(i(r(r(o)?)?)?)?|pru(ne?)?|de(l(e(t)?)?)?|no-verif?)(=${word}*)?|\+${word}+)${end}"
+  "push without that option or the leading +, as in 'git push -u origin <branch>'. A forced push, a remote deletion, a mirror push or skipping the hooks is the user's to run."
+  "commit${rest}--no-verif?${end}"
+  "commit without that option and let the hooks run. Skipping them is the user's to run."
   "reset${rest}--(merge|keep)${end}"
   "write 'git reset --soft <commit>' to move the branch and keep the files, or 'git revert <commit>' to undo a commit. Otherwise ask the user to run it."
   "(checkout${rest}(-[23dlmpqt]*f[[:alnum:]]*|--force)|switch${rest}(-[dmqt]*f[[:alnum:]]*|--force|--discard-changes))${end}"
@@ -694,9 +732,15 @@ for ((i = 0; i < ${#spelled[@]}; i += 2)); do
   spelled_any+="${spelled_any:+|}${spelled[i]}"
 done
 spelled_any="${git_global}(${spelled_any})"
+# Asking these two for help changes nothing.
+help_asked='(git[[:space:]]+)(reflog[[:space:]]+expire|filter-branch)([[:space:]][^;|&]*)?[[:space:]](-h|--help)[[:space:]]*($|[;|&])'
 search_spelled() {  # <text>
-  local status=0 i
-  grep -Eq "$spelled_any" < <(printf '%s\n' "$1") || status=$?
+  local status=0 i text=$1
+  if [[ $text =~ (expire|filter-branch)[^$'\n']*(-h|--help) ]]; then
+    text=$(printf '%s\n' "$text" | sed -E "s#$help_asked#\\1help\\5#g") \
+      || block "cannot read the command; refusing it."
+  fi
+  grep -Eq "$spelled_any" < <(printf '%s\n' "$text") || status=$?
   case $status in
     0) ;;
     1) return 0 ;;
@@ -704,7 +748,7 @@ search_spelled() {  # <text>
   esac
   # Something matched; search again, rule by rule, for what to say.
   for ((i = 0; i < ${#spelled[@]}; i += 2)); do
-    if grep -Eq "${git_global}${spelled[i]}" < <(printf '%s\n' "$1"); then
+    if grep -Eq "${git_global}${spelled[i]}" < <(printf '%s\n' "$text"); then
       block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary: ${spelled[i + 1]}"
     fi
   done

@@ -784,6 +784,53 @@ for command in \
   'sudo -u x ls git-push.log' 'xargs grep -l git-push' 'echo sudo -u x git-push -f' 'cat git-push -f'; do
   passed "$command"
 done
+# A text that runs as a command is judged like one typed by itself: what a
+# substitution or a group holds, and what follows it.
+printf -v filler '%0600d' 0
+for command in \
+  "git submodule foreach bash -c 'git push origin \$(cat b) -f'" \
+  "git submodule foreach sh -c 'git push origin \$(git branch --show-current) --force'" \
+  "git submodule foreach sh -c 'git reset \$(cat b) --hard'" \
+  "git submodule foreach bash -c 'git commit \$(cat o) --no-verify -m x'" \
+  "git submodule foreach bash -c 'rm \$(cat o) -rf'" \
+  "git submodule foreach bash -c 'git branch \$(cat o) -D'" \
+  "git submodule foreach -q bash -ec 'echo x | xargs git -C \$(pwd) stash drop'" \
+  "git submodule foreach --recursive bash -c '{ git -C \$(pwd) worktree remove x; }'" \
+  "bash -c 'git push origin \$(git branch --show-current) --force'" \
+  "bash -c 'git reset \$(git merge-base HEAD main) --hard'" \
+  "bash -c 'git -C \$(git rev-parse --show-toplevel) reset --hard'" \
+  'bash -c "git -C \$(git rev-parse --show-toplevel) reset --hard"' \
+  'bash -c "git -C $(pwd) reset --hard"' "bash -c 'git -C \`pwd\` reset --hard'" \
+  "bash -c 'git branch \$(git branch --merged) -D'" "bash -c 'rm -v \$(cat list) -rf'" \
+  "bash -c 'gh -R \$(cat repo) pr merge 12'" "bash -c 'git reset \$((1)) --hard'" \
+  "bash -c 'git -C \$(cat \$(echo \$(pwd))) push -f'" "bash -c 'git push origin \$(echo $filler) --force'" \
+  "bash -c 'git push origin \$(echo \$(echo $filler) x) -f'" "bash -c 'echo \$(git push -f)'" \
+  "bash -c 'x=\$(git -C \$(pwd) reset --hard)'" "bash -c \"echo '\"; bash -c 'git -C \$(pwd) push -f'" \
+  "sh -ce 'git push -f'" "bash -ce 'git push -f'" "bash -cex 'git reset --hard'" "bash -c -e 'git push -f'" \
+  "git config alias.x '!(git push -f)'" "git config alias.x '!f() (git push -f); f'" \
+  "git config alias.x '!git -C \$(cat b) push -f'" "git -c alias.x='!(git push -f)' x" \
+  "git submodule foreach '(cd x && git push -f)'" "git rebase -x '(git push -f)' main" \
+  $'git submodule foreach \'sh <<E\ngit "reset" --hard\nE\'' $'echo "a\n\002\n"; git "reset" --hard' \
+  'timeout $T git-push -f' 'timeout "$T" git-push -f' 'timeout ${T} git-push -f' 'timeout $((60*5)) git-push -f' \
+  'git push origin --del x' 'git push --delet origin x' 'git push --no-verif' 'git commit --no-verif -m x' \
+  '$g push --de origin x' 'git push -fo ci.skip origin x' 'env -i A=1 B=2 git-push -f' \
+  'sudo --user x git-push -f' 'timeout --kill-after 5 60 git-push -f' 'xargs --max-args 1 git-push -f' \
+  '$g push --fo origin x' 'git reflog expire --all; git status --help' 'git filter-branch -h HEAD' \
+  'git push -uf origin filter-branch -h'; do
+  everywhere "$command"
+done
+for command in \
+  "bash -c 'echo \$(git branch --show-current)'" "sh -c '(cd x && ls)'" \
+  "bash -c 'git push origin \$(git branch --show-current)'" "bash -c 'git -C \$(git rev-parse --show-toplevel) status'" \
+  "bash -c 'git restore --staged \$(git ls-files -m)'" "bash -ce 'git status'" "bash -c 'ls # git reset --hard'" \
+  "bash -c 'case x in a) ls;; esac'" "git submodule foreach 'git log \$(git rev-parse HEAD) -n 1'" \
+  "git config alias.x '!(git status)'" 'timeout $T git-push origin x' 'timeout "$T" git-status' \
+  'git push --no-verbose origin x' 'git commit --no-verbose -m x' 'git push --dry-run origin x' \
+  'git commit -m "refuse git push --del and --no-verif"' 'git reflog expire --help' 'git reflog expire --all -h' \
+  'git filter-branch --help' 'git filter-branch -h; git status' "bash -c 'git reflog expire --help'"; do
+  passed "$command"
+done
+
 while IFS='|' read -r advice command; do
   expect "says what to write instead: $command" 2 "$advice" "$command"
 done <<'CASES'
@@ -796,6 +843,7 @@ without --prune|git gc --prune=now
 without --prune|git reflog expire --all
 git revert <commit>|git filter-branch HEAD
 git push -u origin <branch>|bash -c 'git push origin +main'
+let the hooks run|git commit --no-verif -m x
 CASES
 
 expect "an incomplete --auto names the accepted form" 2 \
@@ -822,6 +870,8 @@ for text in copy flags_copy; do
 done
 break_hook 's/^  | awk -v .*"\$split_program") /  | false) /'
 expect "a failing walk blocks" 2 "cannot split the command" 'git status' "$broken"
+break_hook 's/^      | awk -v texts=.*/      | false) \\/'
+expect "a failing walk of a text blocks" 2 "cannot split the command" "bash -c 'git status'" "$broken"
 break_hook 's/^bare=.*/bare=$(false) \\/'
 expect "a failing tr blocks" 2 "cannot read the command" 'git status' "$broken"
 break_hook 's/^  grep -Eq "\${split_args\[@\]}"/  (exit 2)/'

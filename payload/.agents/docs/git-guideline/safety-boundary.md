@@ -415,10 +415,12 @@ not assume a rule has machinery behind it because it appears in a table above.
   those on `git restore` and `git checkout`, among others, do not apply there at
   all. The quoted text given to `bash -c`, `sh -c`, `zsh -c`,
   `git -c alias.<name>=`, `git config alias.<name>`, `git rebase --exec` and
-  `git submodule foreach` is read, but not a text with a blank that is quoted
-  again inside it, an alias of a single word or one that needs the words after
-  it, an alias that is already or gets another way into the configuration, or
-  text given to another program or Git command.
+  `git submodule foreach` is read as a command, its substitutions and groups
+  included, but not a text with a blank that is quoted again inside it, a text
+  pieced together from several quoted and unquoted parts, an alias of a single
+  word or one that needs the words after it, an alias that is already or gets
+  another way into the configuration, or text given to another program or Git
+  command.
 - **What follows some constructs may go unread.** A `case` inside a quoted
   `$(…)` (`"$(case a in a) git reset --hard;; esac)"`), a heredoc inside the
   `$(…)` of another heredoc's body, `$((cat <<'E' … ) | cat)`, `$[1<<2]` and a

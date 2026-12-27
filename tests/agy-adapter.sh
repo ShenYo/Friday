@@ -143,6 +143,14 @@ expect_deny "refuses git reset --hard" "$hook_cwd" \
   "$(agy_run_payload "$repo" "git reset --hard HEAD")" \
   "permanently agent-prohibited"
 
+# The shared guard's answer for other spellings reaches agy as the same deny.
+for command in "git push -uf origin x" "git reset --keep HEAD~1" "git switch -f main" \
+  "git reflog expire --all" "bash -c 'git push -f'" "git config alias.x 'push -f'" "bash -c 'git -C \$(pwd) push -f'" "sudo -u x git-push -f"; do
+  expect_deny "refuses $command" "$hook_cwd" \
+    "$(agy_run_payload "$repo" "$command")" \
+    "permanently agent-prohibited"
+done
+
 # 2. Write to a protected path -> deny (verifies payload cwd is used, not .agents/)
 expect_deny "refuses write to protected path CLAUDE.md" "$hook_cwd" \
   "$(agy_run_payload "$repo" "echo hi > CLAUDE.md")" \

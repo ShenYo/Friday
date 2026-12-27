@@ -38,6 +38,7 @@ jobs:
           - friday-update
           - install-release
           - install-smoke
+          - parts
           - pre-commit
           - pre-push
           - readme-parity

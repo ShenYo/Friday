@@ -34,3 +34,9 @@ two it proves no more than that. A suite that creates
 repositories makes its directory with `make_sandbox`, from
 [`tests/lib/sandbox.sh`](../tests/lib/sandbox.sh). It takes about two minutes
 and prints `all N passed`.
+
+`install-release` and `install-smoke` run their cases in parts at the same time,
+with [`tests/lib/parts.sh`](../tests/lib/parts.sh).
+[`tests/parts.sh`](../tests/parts.sh) proves that a part which fails, dies or
+ends early fails its suite, and that an interrupt stops every part. It takes a
+few seconds and prints `all N passed`.

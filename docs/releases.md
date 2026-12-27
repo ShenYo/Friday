@@ -55,8 +55,10 @@ follow-up pull request. The
 annotated tag's message is that entry, and after the tag is pushed the GitHub Release is created from the tag,
 with the same text.
 
+Without `--cleanup=verbatim` Git drops every line that starts with `#`.
+
 ```sh
-git tag -a vX.Y.Z <commit> -F <file with the entry>
+git tag -a vX.Y.Z <commit> --cleanup=verbatim -F <file with the entry>
 git push origin vX.Y.Z
 gh release create vX.Y.Z --notes-from-tag
 bin/friday-propagate <consumer>...

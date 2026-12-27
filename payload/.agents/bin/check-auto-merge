@@ -45,16 +45,24 @@ for name in GH_TOKEN GITHUB_TOKEN; do
   fi
 done
 
+# ask <endpoint> [gh api args]: print GitHub's answer, and after it, only when gh
+# fails, what gh says. gh also writes hints to standard error when it succeeds
+# (2.108 does), and they must not end up in the answer.
+ask() {
+  local said
+  { said=$(gh api "$@" 2>&1 >&3 3>&-); } 3>&1 || { printf '\n%s' "$said"; return 1; }
+}
+
 # api <label> <endpoint> [gh api args]: put the body in $body, or fail naming
 # label. Called directly, never in a command substitution, so fail exits.
 body=
 api() {
   local label=$1 endpoint=$2 out
   shift 2
-  if ! out=$(gh api "$endpoint" "$@" 2>&1); then
-    # gh appends its own one-line summary, `gh: <message> (HTTP <status>)`.
+  if ! out=$(ask "$endpoint" "$@"); then
+    # gh gives its own one-line summary, `gh: <message> (HTTP <status>)`.
     out=${out##*gh: }
-    out=$(printf '%s' "$out" | tail -n 1 | cut -c1-160)
+    out=$(printf '%s' "$out" | sed -n 1p | cut -c1-160)
     fail "$label: cannot read $endpoint: ${out:-gh api failed}"
   fi
   body=$out
@@ -75,13 +83,13 @@ base_enc=$(jq -rn --arg b "$base" '$b | @uri') \
 # opt-out: read from the base branch of the target repository, never from the
 # local checkout, so the owner's choice is the one that has been merged. Absent
 # (404) enables; `on` enables; `off` and anything else fail.
-if ! optout_out=$(gh api "repos/$repo/contents/.agents/auto-merge?ref=$base_enc" \
-  -H 'Accept: application/vnd.github.raw' 2>&1); then
+if ! optout_out=$(ask "repos/$repo/contents/.agents/auto-merge?ref=$base_enc" \
+  -H 'Accept: application/vnd.github.raw'); then
   case $optout_out in
     # Only a missing file is `on`. GitHub also answers (HTTP 404) for a ref it
     # cannot find ("No commit found for the ref ..."), and that must fail.
     *"Not Found (HTTP 404)"*) optout=on ;;
-    *) fail "opt-out: cannot read .agents/auto-merge on $base: $(printf '%s' "${optout_out##*gh: }" | tail -n 1 | cut -c1-160)" ;;
+    *) fail "opt-out: cannot read .agents/auto-merge on $base: $(printf '%s' "${optout_out##*gh: }" | sed -n 1p | cut -c1-160)" ;;
   esac
 else
   optout=$(printf '%s' "$optout_out" | tr -d '[:space:]')

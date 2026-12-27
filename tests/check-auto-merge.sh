@@ -25,6 +25,8 @@ chmod +x "$tree/.agents/bin/check-auto-merge"
 cat > "$work/stubbin/gh" <<'STUB'
 #!/bin/bash
 # gh api <endpoint> [-H ...]: answer from $SCEN/<endpoint, with / and ? as _>.
+# Like gh 2.108, it ends with a hint on standard error, whatever the answer.
+trap 'printf "hint: to wait for this, use:\n    gh event listen\n" >&2' EXIT
 [ "$1" = api ] || { echo "stub gh: only api" >&2; exit 2; }
 f=$SCEN/$(printf '%s' "$2" | tr '/?' '__')
 if [ -e "$f.fail" ]; then cat "$f.fail" >&2; exit 1; fi
@@ -99,6 +101,7 @@ scenario; echo off > "$SCEN/$optout"; expect_fail "opt-out off" "opt-out: .agent
 scenario; echo "gh: No commit found for the ref main (HTTP 404)" > "$SCEN/$optout.fail"; expect_fail "opt-out ref not found" "opt-out: cannot read .agents/auto-merge on main"
 scenario; echo maybe > "$SCEN/$optout"; expect_fail "opt-out unknown value" "opt-out: .agents/auto-merge on main must say on or off"
 scenario; echo "gh: Server Error (HTTP 500)" > "$SCEN/$optout.fail"; expect_fail "opt-out unreadable" "opt-out: cannot read .agents/auto-merge on main"
+expect_fail "opt-out error names what gh said" "on main: Server Error (HTTP 500)"
 scenario; expect_fail "GH_TOKEN set" "token: GH_TOKEN is set" GH_TOKEN=value-one-0001
 case $out in *value-one-0001*) echo "FAIL: a token value was printed"; failures=$((failures + 1)) ;; esac
 scenario; expect_fail "GITHUB_TOKEN set" "token: GITHUB_TOKEN is set" GITHUB_TOKEN=value-two-0002
@@ -186,6 +189,8 @@ mutate bypass "agent can bypass" '= never ] \' '= never ] || true \'
 mutate codeowners-owner "CODEOWNERS names another owner" '[ "$have" = "$want" ] \' '[ "$have" = "$have" ] \'
 mutate role "acting login is admin" '= write ] \' '= write ] || true \'
 mutate api-error "403 from the rules API" 'fail "$label: cannot read $endpoint:' 'true "$label: cannot read $endpoint:'
+mutate hint-in-answer "every condition holds" 'gh api "$@" 2>&1 >&3 3>&-' 'gh api "$@" >&3 2>&3 3>&-'
+mutate error-line "opt-out error names what gh said" 'sed -n 1p | cut -c1-160)" ;;' 'tail -n 1 | cut -c1-160)" ;;'
 mutate base-rules "base develop, only develop has rules" 'api rules "repos/$repo/rules/branches/$base_enc?per_page=100"' 'api rules "repos/$repo/rules/branches/main?per_page=100"'
 mutate base-codeowners "base develop, only develop has rules" 'CODEOWNERS?ref=$base_enc"' 'CODEOWNERS?ref=main"'
 mutate base-optout "base develop opt-out off" 'auto-merge?ref=$base_enc"' 'auto-merge?ref=main"'

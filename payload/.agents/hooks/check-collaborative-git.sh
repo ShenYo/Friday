@@ -361,7 +361,9 @@ claude_launcher=$claude_missing_path_launcher
 claude_decoy_root=$(mktemp -d)
 fixture_roots+=("$claude_decoy_root")
 mkdir -p "$claude_decoy_root/.claude/hooks"
-printf '#!/bin/bash\nexit 0\n' > "$claude_decoy_root/.claude/hooks/guard-collaborative-git.sh"
+# It reads its input, as a real guard does: exiting first could end the writer
+# with SIGPIPE, which pipefail would report as 141.
+printf '#!/bin/bash\ncat >/dev/null\nexit 0\n' > "$claude_decoy_root/.claude/hooks/guard-collaborative-git.sh"
 chmod +x "$claude_decoy_root/.claude/hooks/guard-collaborative-git.sh"
 run_claude_command "$force_push" 2 "permanently agent-prohibited" /bin "$repo_root" CLAUDE_PROJECT_DIR="$claude_decoy_root"
 case "$claude_command_output" in
@@ -384,8 +386,11 @@ run_agy_command() {
   local launcher=$1 payload=$2 path=$3 cwd=$4
 
   set +e
-  (cd "$cwd" && printf '%s' "$payload" | env PATH="$path" /bin/sh -c "$launcher") \
-    >"$agy_probe_dir/stdout" 2>"$agy_probe_dir/stderr"
+  # From a file, not a pipe: a launcher that denies without reading its input
+  # would end the writer with SIGPIPE, and pipefail would report 141 for it.
+  printf '%s' "$payload" >"$agy_probe_dir/stdin"
+  (cd "$cwd" && env PATH="$path" /bin/sh -c "$launcher") \
+    <"$agy_probe_dir/stdin" >"$agy_probe_dir/stdout" 2>"$agy_probe_dir/stderr"
   agy_command_exit=$?
   set -e
   agy_command_stdout=$(cat "$agy_probe_dir/stdout")

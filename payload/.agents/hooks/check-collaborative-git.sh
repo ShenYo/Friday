@@ -1141,8 +1141,10 @@ printf '%s\n' CLAUDE.md 'deploy/*' 'CLAUDE notes.md' keep.md.bak locked sub/a/b/
 protected_lab=$(cd -P "$protected_lab" && pwd -P)
 # An alarm turns a hung scan into a failure rather than a stalled check, where
 # perl is there to set one.
+# 40 s: the slowest case takes about 5 s alone and 19 s on a busy machine, and the
+# scans it guards against took 52 s and more.
 protected_alarm=()
-if command -v perl >/dev/null 2>&1; then protected_alarm=(perl -e 'alarm 20; exec @ARGV'); fi
+if command -v perl >/dev/null 2>&1; then protected_alarm=(perl -e 'alarm 40; exec @ARGV'); fi
 protected_guard_run() { # <command> -> sets protected_exit
   local payload
   # From stdin, not --arg: a long command overflows one argv string on Linux.

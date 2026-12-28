@@ -149,7 +149,7 @@ Each step ends on the condition that says it is done.
   whether the job is needed. It is optional when every suite the change can affect
   passed on a Mac at the same head; run the missing ones there. The skipped job
   then does not count as a failed check in
-  [Draft-first pull requests](payload/.agents/docs/git-guideline/safety-boundary.md#draft-first-pull-requests):
+  [Draft-first pull requests](payload/.agents/docs/git-guideline/pull-requests.md#draft-first-pull-requests):
   finish the pull request, and say in its closing comment that the job was skipped
   and why. Where the suites cannot be run,
   tell the owner. Before proposing a tag, check that the `macOS` run on that
@@ -162,7 +162,7 @@ Each step ends on the condition that says it is done.
   or should-fix open, and only when
   [`check-auto-merge`](payload/.agents/bin/check-auto-merge) passes; the shipped
   guard enforces it. The rule and its conditions are in
-  [`safety-boundary.md`](payload/.agents/docs/git-guideline/safety-boundary.md#arming-auto-merge).
+  [`pull-requests.md`](payload/.agents/docs/git-guideline/pull-requests.md#arming-auto-merge).
   Friday opts out with a root `.agents/auto-merge` on its base branch (absent
   means `on`); `payload/.agents/auto-merge` is only the seed consumers receive,
   and stays `on`. The squash commit's message is the repository's default,

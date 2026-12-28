@@ -8,20 +8,21 @@ disable-model-invocation: true
 
 This skill is the procedure for opening a pull request correctly, not a
 permission to open one. Opening a PR is at the agent's discretion — see the
-default posture and "Draft-first pull requests" in
-`.agents/docs/git-guideline/safety-boundary.md`. The
+default posture in `.agents/docs/git-guideline/safety-boundary.md` and
+"Draft-first pull requests" in `.agents/docs/git-guideline/pull-requests.md`. The
 description must cover exactly the commits on this branch and no other task's
-context. Read that document before acting. Do not merge,
+context. Read both documents before acting. Do not merge,
 approve, close, or reopen: those are human-review checkpoints. Enabling
-auto-merge is one too, except as the "Arming auto-merge" section of that
-document allows: after a fresh-agent review, and only when
+auto-merge is one too, except as the "Arming auto-merge" section of
+`pull-requests.md` allows: after a fresh-agent review, and only when
 `.agents/bin/check-auto-merge` passes. Do not edit
 reviewers or change labels as part of this skill (except the plan-fallback
 `draft` label in "Draft-first pull requests").
 
 ## Inspect
 
-1. Read `.agents/docs/git-guideline/safety-boundary.md` and
+1. Read `.agents/docs/git-guideline/safety-boundary.md`,
+   `.agents/docs/git-guideline/pull-requests.md` and
    `.agents/docs/git-guideline/pr-evidence.md`. If
    `.github/pull_request_template.md` exists, read and follow it; otherwise
    use the minimal body described below.
@@ -60,7 +61,7 @@ reviewers or change labels as part of this skill (except the plan-fallback
    Pass the drafted body via a temporary file so real Markdown line breaks are
    kept. If the repository's plan does not support draft pull requests, follow
    the fallback and ready-transition rules in "Draft-first pull requests"
-   (`.agents/docs/git-guideline/safety-boundary.md#draft-first-pull-requests`).
+   (`.agents/docs/git-guideline/pull-requests.md#draft-first-pull-requests`).
 
 ## Verify
 

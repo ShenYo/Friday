@@ -17,7 +17,7 @@ and a file it does not name fails the tools. There are three kinds of file:
 
 | Kind | Which files | Rule |
 | --- | --- | --- |
-| **Managed core** | twenty-five files: the policy documents under `.agents/docs`, the tier-to-model table `.agents/model-routing.md`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, `.agents/bin/friday-check`, `.agents/bin/friday-sync`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills with the `agents/openai.yaml` of `github-pr-verify`, and the `secret-scan.yml` workflow | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
+| **Managed core** | twenty-seven files: the policy documents under `.agents/docs`, the tier-to-model table `.agents/model-routing.md`, `.agents/bin/setup.sh`, `.agents/bin/check-auto-merge`, `.agents/bin/friday-check`, `.agents/bin/friday-sync`, the two guards, the `agy` adapter and the checker, the three Git hooks, the four Git Skills with the `agents/openai.yaml` of `github-pr-verify`, and the `secret-scan.yml` workflow | Compared byte for byte. A consumer keeps them identical to a release; each change reaches it in a release. |
 | **Seeds** | `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, `.agents/protected-paths.conf`, `.agents/auto-merge`, `.gitignore`, `.gitleaks.toml`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`, `.github/rulesets/main.json` (the `!` entries of the list) | Copied once into a new project. From then on they are the project's: never compared, never overwritten. A seed a consumer lacks is offered once by `friday-propagate` (see below). |
 | **The consumer's own overlays** | whatever else a project adds: its Skills, its documents, `.agents/hooks/check-project-agent-integration.sh`, the optional `.agents/model-routing.local.md` | Friday never touches them and never lists them. |
 
@@ -192,7 +192,7 @@ does not discover arbitrary skills or install a consumer's domain workflow.
 
 ## Ownership: managed core, seeds, and overlays
 
-The managed core is exact: existing consumers compare these twenty-five files
+The managed core is exact: existing consumers compare these twenty-seven files
 byte-for-byte with their reviewed Friday version.
 
 ```
@@ -203,6 +203,8 @@ byte-for-byte with their reviewed Friday version.
 .agents/docs/git-guideline/git-commit.md
 .agents/docs/git-guideline/pr-evidence.md
 .agents/docs/git-guideline/safety-boundary.md
+.agents/docs/git-guideline/pull-requests.md
+.agents/docs/git-guideline/enforcement.md
 .agents/model-routing.md
 .agents/bin/setup.sh
 .agents/bin/check-auto-merge

@@ -20,7 +20,7 @@ runs before every Bash tool call and refuses:
 - `find … -delete`, `gh repo delete`, `gh release delete|delete-asset`,
   `gh api -X DELETE`, with or without `gh` flags such as `-R` before or between
   the subcommand words (spellings that still pass are listed under
-  [what neither layer enforces](../payload/.agents/docs/git-guideline/safety-boundary.md#what-neither-layer-enforces))
+  [what neither layer enforces](../payload/.agents/docs/git-guideline/enforcement.md#what-neither-layer-enforces))
 - the other operations in the
   [prohibitions table](../payload/.agents/docs/git-guideline/safety-boundary.md#permanent-agent-prohibited-operations),
   in their ordinary spellings
@@ -164,7 +164,7 @@ The review requirement on those pull requests is set server-side by the owner.
 A consumer gets the same protection from a file, not from clicking it together in
 settings: the seed `.github/rulesets/main.json`, which its owner applies with
 `gh api` as
-[the safety boundary](../payload/.agents/docs/git-guideline/safety-boundary.md#the-server-side-ruleset)
+[the enforcement reference](../payload/.agents/docs/git-guideline/enforcement.md#the-server-side-ruleset)
 says. It adds what no hook can: the deletion, force-push and pull-request rules,
 and the owner's approval, hold on the server even when a hook is skipped or never
 installed, provided the agent works through its own account without admin rights;
@@ -182,10 +182,10 @@ cannot be read, as on a free-plan private repository, the answer is no, and the
 merge is left to a person. A repository opts out with `.agents/auto-merge` saying
 `off`, read from the base branch of the target repository, so a change takes
 effect only once it is merged. Merging or arming through `gh api` is refused in
-its plain spellings ([what still passes](../payload/.agents/docs/git-guideline/safety-boundary.md#what-neither-layer-enforces));
+its plain spellings ([what still passes](../payload/.agents/docs/git-guideline/enforcement.md#what-neither-layer-enforces));
 the server-side ruleset, which needs the owner's approval of the last push, is the control that holds against the rest. The token check sees the hook's environment, not a shell profile's.
 The conditions are in
-[the safety boundary](../payload/.agents/docs/git-guideline/safety-boundary.md#arming-auto-merge).
+[the pull request rules](../payload/.agents/docs/git-guideline/pull-requests.md#arming-auto-merge).
 
 Locally, this repository runs the payload's hooks themselves, not copies:
 

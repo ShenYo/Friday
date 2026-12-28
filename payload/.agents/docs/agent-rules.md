@@ -26,7 +26,7 @@ compatible rule.
    commit, the whole branch belonging to that one task, and the pull request
    describing exactly the commits on it. Open pull requests as drafts and mark
    them ready only when the owner's turn comes
-   ([`safety-boundary.md`](git-guideline/safety-boundary.md#draft-first-pull-requests)).
+   ([`pull-requests.md`](git-guideline/pull-requests.md#draft-first-pull-requests)).
    **Check for sensitive information before every commit and before every
    push**, across every commit being pushed rather than only the last. If
    anything is present, stop; report which file and which kind of value
@@ -38,13 +38,15 @@ compatible rule.
    Merging a pull request, pushing to the default branch, closing or reopening
    a pull request, and changing repository or branch-protection settings are
    reserved for a person who names the operation and its target in the current
-   turn. So is enabling auto-merge, except as `safety-boundary.md` allows under
+   turn. So is enabling auto-merge, except as `git-guideline/pull-requests.md` allows under
    "Arming auto-merge": after a fresh-agent review ends with no must-fix or
    should-fix open, and only when `.agents/bin/check-auto-merge` passes. Never approve a pull request
    containing your own work.
 6. **Git state.** Before an edit batch and before a commit, inspect the
    current branch, `HEAD`, and working-tree status. Repeat that inspection
    after an external change, branch switch, or unexpected drift.
+   After a clone, run `bash .agents/bin/setup.sh`: Git does not clone the hook
+   setting, so a fresh clone runs no commit or push hook until then.
 7. **Portable requirements.** Every project-required workflow outcome lives in
    project-controlled documentation, tests, or automation. Personal or vendor
    Skills may assist but are optional; when absent, follow the project contract

@@ -82,7 +82,7 @@ Use `type(scope): summary` (Conventional Commits). Allowed types for this repo:
   attribute later is worse than an uncommitted change. Pushing directly to the
   default branch and merging a pull request remain human-review checkpoints, and
   so does enabling auto-merge except as
-  [`safety-boundary.md`](safety-boundary.md#arming-auto-merge) allows.
+  [`pull-requests.md`](pull-requests.md#arming-auto-merge) allows.
 - (d) If `git branch --show-current` reports `main` (the default branch),
   create and switch to a feature branch first — never commit directly to
   `main`.
@@ -145,7 +145,7 @@ leaves debug output (`console.log`) committed (rule 4).
 6. Not on `main`. The commit covers one task's context only. The staged diff
    carries no sensitive value. A push to the default branch or a merge has
    explicit same-turn authorization, and so does enabling auto-merge unless
-   [`safety-boundary.md`](safety-boundary.md#arming-auto-merge) allows it; an ordinary commit
+   [`pull-requests.md`](pull-requests.md#arming-auto-merge) allows it; an ordinary commit
    or feature-branch push does not need one.
 
 ## 8. Post-commit read-back

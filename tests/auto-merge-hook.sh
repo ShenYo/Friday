@@ -635,7 +635,11 @@ for command in \
   'git -C "${@}" log clean' 'git -C d/"$@" log clean' 'git -c a="$@" log clean' 'git --git-dir="$@" log clean' \
   $'git -C a\rlog clean -fd' $'git -C a\x0blog clean -fd' $'git -C a\x0clog clean -fd' \
   $'bash <<\'EOF\'\ngit -C "$(dirname "my old dir/x")" clean -fd\nEOF' \
-  $'bash <<\'EOF\'\ngit -C "$(cd "a b" && pwd)" clean -fd\nEOF'; do
+  $'bash <<\'EOF\'\ngit -C "$(cd "a b" && pwd)" clean -fd\nEOF' \
+  'git() { command git -C "$@"; }; git log clean -fd' 'function git { x; }; git log clean' \
+  $'alias git=\'git -C\'\ngit log clean -fd' 'export GIT_PAGER=x; git log clean' 'eval x; git log clean' \
+  $'sed s/log/-p/ <<\'EOF\' | bash\ngit log clean -fd\nEOF' $'sed s/log/-p/ <<\'EOF\' | /bin/sh -s\ngit log clean -fd\nEOF' \
+  $'while read a b c; do $a $c -fd; done <<\'EOF\'\ngit log clean\nEOF'; do
   refused "$command"
   refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
 done

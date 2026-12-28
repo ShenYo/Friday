@@ -286,8 +286,13 @@ fi
 # subcommand. Plain text holds nothing the shell acts on; a quoted word, marked
 # with \003 here, is not plain. A closing backquote before `:` or `,` is allowed
 # where one opened before the git.
-# Two regex tests: a glob with two stars takes bash 3.2 seconds on a long text.
-if [[ $scan_command =~ git && $scan_command =~ clean && $command != *$'\\\n'* ]]; then
+# Nothing is taken out where the same command could make `git` or the text mean
+# something else: an alias, a function, a GIT_ variable, eval, a pipe into a
+# shell, or a variable run as a command.
+# Regex tests: a glob with two stars takes bash 3.2 seconds on a long text.
+redefines='alias|function|git[[:space:]]*\(|GIT_|eval|\|&?[[:space:]]*([^[:space:];|&]*[[:space:]/])?(ba|z|da|k)?sh([[:space:];|&)]|$)|(^|[;&|({[:cntrl:]]|(do|then|else)[[:space:]])[[:space:]]*"?\$[A-Za-z_{@*1-9]'
+if [[ $scan_command =~ git && $scan_command =~ clean && $command != *$'\\\n'* \
+  && ! $command =~ $redefines ]]; then
   plain='[^][:cntrl:]$`()"'"'"'\\<>;|&]'
   read_start='(^|(^|[^\\<>])[;&|])[[:space:]]*([-*+] +)?'
   read_git='git( +--no-pager| +-C +[A-Za-z0-9_./~][A-Za-z0-9_./~-]*)* +(diff|status|log|show)([: ]'"$plain"'*)?'

@@ -146,11 +146,11 @@ self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/setti
 
 | 該行 | 這是什麼 | 怎麼處理 |
 | --- | --- | --- |
-| `SEED AGENTS.md` | 你的 root pointer | **預期** —— 保留你的；它只需要指向 `.agents/AGENTS.md` |
+| `SEED AGENTS.md` | 你的 root pointer | **預期** —— 保留你的；它只需要指向 `.agents/AGENTS.md`（[指令見下](#指向行與-ignore-條目)） |
 | `SEED CLAUDE.md` | 你給 Claude Code 的 root pointer | **預期** —— 保留你的；它只需要 import `.agents/AGENTS.md`。缺少時由 `setup.sh`（v1.1.0 起）從 seed 建立 |
 | `SEED .agents/AGENTS.md` | 你的路由表 | **預期** —— 保留你的；把 Friday 的路由列加進去；缺少時要取得 seed，否則 self-check 會失敗 |
 | `SEED .agents/protected-paths.conf` | 你的 protected-paths 清單 | **預期** —— 保留你的；缺少時在你加上之前什麼都不受保護（先放一份空的 seed 即可） |
-| `SEED .gitignore` | 你的 | **預期** —— 把 Friday 的條目附加上去 |
+| `SEED .gitignore` | 你的 | **預期** —— 把 Friday 的條目附加上去（[指令見下](#指向行與-ignore-條目)） |
 | `SEED .gitleaks.toml` | 你的 gitleaks 設定 | **預期** —— 保留你的，並加上下方的 allowlist 區塊；managed 的 `secret-scan.yml` 會讀它，專案沒有時會失敗（先放一份 seed 的副本即可） |
 | `SEED .claude/settings.json` | 你的 runtime 接線 | **預期** —— 加入 Friday 的三個 handler（[見下](#runtime-的-handler)），不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
 | `SEED .codex/hooks.json` | 你的 Codex 接線 | **預期** —— 加入 Friday 的一個 handler，不要替換整個檔案；缺少它 self-check 會失敗 |
@@ -179,6 +179,25 @@ seed() {
 }
 seed .agents/AGENTS.md                                    # 寫出你沒有的 seed
 git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.claude/settings.json"   # 印出內容，手動合併
+```
+
+#### 指向行與 ignore 條目
+
+上面的區塊設定好 `TARGET` 與 `TAG` 之後，下面的指令把指向行加進你的 `AGENTS.md`，把 Friday 的條目加進你的
+`.gitignore`。它只附加還沒有的內容，所以再執行一次不會有任何改變。請讀過 diff。
+
+```sh
+cd "$TARGET"
+grep -qF '.agents/AGENTS.md' AGENTS.md ||
+  printf '\n%s\n' 'Read `.agents/AGENTS.md` before working in this repository.' >> AGENTS.md
+add_ignores() {
+  lines=$(git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.gitignore") || return 1
+  [ -z "$(tail -c 1 .gitignore 2>/dev/null)" ] || echo >> .gitignore
+  printf '%s\n' "$lines" | while IFS= read -r line; do
+    grep -qxF -e "$line" .gitignore 2>/dev/null || printf '%s\n' "$line" >> .gitignore
+  done
+}
+add_ignores
 ```
 
 如果你保留自己的 `.gitleaks.toml`，請把下面這個區塊加進去，否則 managed scan 會在 Friday 自己的檔案上失敗，而且因為它讀取

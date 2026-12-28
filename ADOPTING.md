@@ -188,11 +188,11 @@ nothing is written. Look only at the path on each `SEED` or `CONFLICT` line.
 
 | Line | What it is | What to do |
 | --- | --- | --- |
-| `SEED AGENTS.md` | your root pointer | **expected** — keep yours; it only has to point at `.agents/AGENTS.md` |
+| `SEED AGENTS.md` | your root pointer | **expected** — keep yours; it only has to point at `.agents/AGENTS.md` ([command below](#the-pointer-and-the-ignore-entries)) |
 | `SEED CLAUDE.md` | your root pointer for Claude Code | **expected** — keep yours; it only has to import `.agents/AGENTS.md`. If it is missing, `setup.sh` (v1.1.0 on) creates it from the seed |
 | `SEED .agents/AGENTS.md` | your routing table | **expected** — keep yours and add Friday's routing rows to it; if it is missing, take the seed, or the self-check fails |
 | `SEED .agents/protected-paths.conf` | your protected-paths list | **expected** — keep yours; if it is missing, nothing is protected until you add one (an empty copy of the seed is enough to start) |
-| `SEED .gitignore` | yours | **expected** — append Friday's entries |
+| `SEED .gitignore` | yours | **expected** — append Friday's entries ([command below](#the-pointer-and-the-ignore-entries)) |
 | `SEED .gitleaks.toml` | your gitleaks configuration | **expected** — keep yours, with the allowlist block below; the managed `secret-scan.yml` reads it, and fails until the project has one (a copy of the seed is enough to start) |
 | `SEED .claude/settings.json` | your runtime wiring | **expected** — add Friday's three handlers ([below](#the-runtime-handlers)), do not replace the file; if it is missing the install's self-check fails until you do |
 | `SEED .codex/hooks.json` | your Codex wiring | **expected** — add Friday's one handler, do not replace the file; the self-check fails without it |
@@ -224,6 +224,25 @@ seed() {
 }
 seed .agents/AGENTS.md                                    # writes a seed you do not have
 git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.claude/settings.json"   # prints one, to merge by hand
+```
+
+#### The pointer and the ignore entries
+
+After the block above has set `TARGET` and `TAG`, this adds the pointer line to your `AGENTS.md` and Friday's entries
+to your `.gitignore`. It only appends what is not there yet, so running it again changes nothing. Read the diff.
+
+```sh
+cd "$TARGET"
+grep -qF '.agents/AGENTS.md' AGENTS.md ||
+  printf '\n%s\n' 'Read `.agents/AGENTS.md` before working in this repository.' >> AGENTS.md
+add_ignores() {
+  lines=$(git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.gitignore") || return 1
+  [ -z "$(tail -c 1 .gitignore 2>/dev/null)" ] || echo >> .gitignore
+  printf '%s\n' "$lines" | while IFS= read -r line; do
+    grep -qxF -e "$line" .gitignore 2>/dev/null || printf '%s\n' "$line" >> .gitignore
+  done
+}
+add_ignores
 ```
 
 If you keep your own `.gitleaks.toml`, add this block to it, or the managed scan fails on Friday's own files and stays red,

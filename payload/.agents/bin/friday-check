@@ -307,7 +307,7 @@ main() {
     exit 1
   fi
   if $unborn; then
-    echo "Commit them first, then run this again."
+    [ "$state" != "in sync" ] || echo "Commit them first, then run this again."
     exit 1
   fi
   if [ ${#own[@]} -gt 0 ]; then

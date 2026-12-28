@@ -46,6 +46,9 @@ location):
 git clone https://github.com/ShenYo/Friday.git ~/.Friday
 ```
 
+The commands on this page are for Bash. Where your terminal runs zsh, the macOS default, run `bash` first: an
+interactive zsh does not take `#` as the start of a comment.
+
 That checkout is a development checkout, often on a feature branch or with
 uncommitted edits, so `install.sh` never installs what it holds. It installs a
 release: the highest annotated tag `vX.Y.Z` on `origin`, chosen and checked the way
@@ -208,17 +211,18 @@ file that is already identical is not a conflict; it reads `IDENTICAL`.
 A project's own commit-time checks (tests, lint) have no place in the managed hooks today, because an edited hook
 reads `drifted`: move them to CI.
 
-To get a seed from the release you installed, or to read it beside your own copy:
+To get a seed from the release you installed, or to read it beside your own copy (`TAG` is the tag on the install's
+first line):
 
 ```sh
 cd "$TARGET"
-TAG=vX.Y.Z   # the tag on the install's first line
+TAG=vX.Y.Z
 seed() {
   [ ! -e "$1" ] || { echo "exists, not overwritten: $1" >&2; return 1; }
-  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "$TAG:payload/$1" > "$1"
+  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/$1" > "$1"
 }
 seed .agents/AGENTS.md                                    # writes a seed you do not have
-git -C "$FRIDAY" show "$TAG:payload/.claude/settings.json"   # prints one, to merge by hand
+git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.claude/settings.json"   # prints one, to merge by hand
 ```
 
 If you keep your own `.gitleaks.toml`, add this block to it, or the managed scan fails on Friday's own files and stays red,
@@ -250,24 +254,20 @@ The self-check stops at the first thing missing, so wire all of these before you
 | `.agents/hooks.json` | `run_command`, in a group `friday-guards` | the `agy` adapter |
 
 It also needs `.agents/AGENTS.md`. For a wiring file you do not have, `seed` it. For one you have, these add
-Friday's entries to it; run each once, and read the diff. Where your `.codex/hooks.json` already has an entry with
+Friday's entries to it. Commit your files first, run only the lines for the files you have, each once, and read the
+diff. A file `jq` cannot read, one with comments for example, stays as it is: merge that one by hand. Where your `.codex/hooks.json` already has an entry with
 Friday's matcher, move Friday's handler into that entry's `hooks` array instead.
 
 ```sh
-# Claude Code: Friday's two matcher entries, three handlers
-git -C "$FRIDAY" show "$TAG:payload/.claude/settings.json" \
-  | jq -s '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]' - .claude/settings.json > settings.new
-diff .claude/settings.json settings.new; mv settings.new .claude/settings.json
-
-# Codex: Friday's entry
-git -C "$FRIDAY" show "$TAG:payload/.codex/hooks.json" \
-  | jq -s '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]' - .codex/hooks.json > hooks.new
-diff .codex/hooks.json hooks.new; mv hooks.new .codex/hooks.json
-
-# agy: Friday's group
-git -C "$FRIDAY" show "$TAG:payload/.agents/hooks.json" \
-  | jq -s '.[1] + {"friday-guards": .[0]["friday-guards"]}' - .agents/hooks.json > agy.new
-diff .agents/hooks.json agy.new; mv agy.new .agents/hooks.json
+add_entries() {
+  git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/$1" > friday.new &&
+    jq -s "$2" friday.new "$1" > merged.new &&
+    { diff "$1" merged.new; mv merged.new "$1"; }
+  rm -f friday.new merged.new
+}
+add_entries .claude/settings.json '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]'
+add_entries .codex/hooks.json '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]'
+add_entries .agents/hooks.json '.[1] + {"friday-guards": .[0]["friday-guards"]}'
 ```
 
 ### A real conflict

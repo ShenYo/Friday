@@ -31,6 +31,8 @@ Friday checkout 裡的一支腳本；還沒有的話，一行就能取得（路�
 git clone https://github.com/ShenYo/Friday.git ~/.Friday
 ```
 
+本頁的指令以 Bash 為準。終端機若使用 zsh（macOS 的預設），請先執行 `bash`：互動模式的 zsh 不會把 `#` 當成註解的開頭。
+
 那個 checkout 是開發用 checkout，常常停在 feature branch 上或有未提交的修改，所以 `install.sh`
 絕不安裝它手上的內容。它安裝的是一個 release：`origin` 上最高的 annotated tag `vX.Y.Z`，挑選與檢查的方式與
 `friday-propagate` 相同（在 `origin` 上是同一個 tag object，且可從 `main` 到達）。它會匯出該 release
@@ -165,17 +167,17 @@ managed core，最終必須 byte-identical。已經完全相同的 managed 檔�
 
 專案自己在 commit 時做的檢查（測試、lint）目前在 managed hook 裡沒有位置，因為改過的 hook 會是 `drifted`：請移到 CI。
 
-從你安裝的 release 取得 seed，或讀它來和自己的版本對照：
+從你安裝的 release 取得 seed，或讀它來和自己的版本對照（`TAG` 是安裝輸出第一行的 tag）：
 
 ```sh
 cd "$TARGET"
-TAG=vX.Y.Z   # 安裝輸出第一行的 tag
+TAG=vX.Y.Z
 seed() {
   [ ! -e "$1" ] || { echo "exists, not overwritten: $1" >&2; return 1; }
-  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "$TAG:payload/$1" > "$1"
+  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/$1" > "$1"
 }
 seed .agents/AGENTS.md                                    # 寫出你沒有的 seed
-git -C "$FRIDAY" show "$TAG:payload/.claude/settings.json"   # 印出內容，手動合併
+git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.claude/settings.json"   # 印出內容，手動合併
 ```
 
 如果你保留自己的 `.gitleaks.toml`，請把下面這個區塊加進去，否則 managed scan 會在 Friday 自己的檔案上失敗，而且因為它讀取
@@ -205,23 +207,18 @@ self-check 一次只回報第一個缺少的項目，所以執行前先把下面
 | `.codex/hooks.json` | `^(Bash\|apply_patch)$` | collaborative Git guard，放在唯一使用這個 matcher 的條目 |
 | `.agents/hooks.json` | `run_command`，位於 `friday-guards` 群組 | `agy` adapter |
 
-它也需要 `.agents/AGENTS.md`。沒有的接線檔用 `seed` 取得。已經有的，用下面的指令把 Friday 的條目加進去；每個只執行一次，並讀過 diff。如果你的 `.codex/hooks.json` 已經有使用 Friday matcher 的條目，改把 Friday 的 handler 移進該條目的 `hooks` 陣列。
+它也需要 `.agents/AGENTS.md`。沒有的接線檔用 `seed` 取得。已經有的，用下面的指令把 Friday 的條目加進去。先 commit 你的檔案，只執行你有的檔案那幾行，每行一次，並讀過 diff。`jq` 讀不了的檔案（例如含有註解）會維持原樣，請手動合併。如果你的 `.codex/hooks.json` 已經有使用 Friday matcher 的條目，改把 Friday 的 handler 移進該條目的 `hooks` 陣列。
 
 ```sh
-# Claude Code: Friday 的兩個 matcher 條目，共三個 handler
-git -C "$FRIDAY" show "$TAG:payload/.claude/settings.json" \
-  | jq -s '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]' - .claude/settings.json > settings.new
-diff .claude/settings.json settings.new; mv settings.new .claude/settings.json
-
-# Codex: Friday 的條目
-git -C "$FRIDAY" show "$TAG:payload/.codex/hooks.json" \
-  | jq -s '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]' - .codex/hooks.json > hooks.new
-diff .codex/hooks.json hooks.new; mv hooks.new .codex/hooks.json
-
-# agy: Friday 的群組
-git -C "$FRIDAY" show "$TAG:payload/.agents/hooks.json" \
-  | jq -s '.[1] + {"friday-guards": .[0]["friday-guards"]}' - .agents/hooks.json > agy.new
-diff .agents/hooks.json agy.new; mv agy.new .agents/hooks.json
+add_entries() {
+  git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/$1" > friday.new &&
+    jq -s "$2" friday.new "$1" > merged.new &&
+    { diff "$1" merged.new; mv merged.new "$1"; }
+  rm -f friday.new merged.new
+}
+add_entries .claude/settings.json '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]'
+add_entries .codex/hooks.json '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]'
+add_entries .agents/hooks.json '.[1] + {"friday-guards": .[0]["friday-guards"]}'
 ```
 
 ### 真衝突

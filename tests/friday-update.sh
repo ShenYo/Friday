@@ -341,6 +341,7 @@ check "no commit: a seed that is not there is still listed" \
 echo edit >> "$c/$(managed | sed -n 1p)"
 run check
 check "no commit: an edited managed file still reads drifted" log_is check 1 "State:                  drifted"
+check "no commit: does not say to commit the drift" lacks "$case_dir/check.log" "Commit them first"
 
 echo ""
 echo "$((total - fails))/$total passed"

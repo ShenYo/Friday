@@ -487,7 +487,9 @@ for path in \
   .agents/docs/scratch-files.md \
   .agents/docs/git-guideline/git-commit.md \
   .agents/docs/git-guideline/pr-evidence.md \
-  .agents/docs/git-guideline/safety-boundary.md; do
+  .agents/docs/git-guideline/safety-boundary.md \
+  .agents/docs/git-guideline/pull-requests.md \
+  .agents/docs/git-guideline/enforcement.md; do
   test -f "$path" || fail "canonical document missing: $path"
 done
 

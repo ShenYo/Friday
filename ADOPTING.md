@@ -219,7 +219,8 @@ cd "$TARGET"
 TAG=vX.Y.Z
 seed() {
   [ ! -e "$1" ] || { echo "exists, not overwritten: $1" >&2; return 1; }
-  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/$1" > "$1"
+  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/$1" > "$1" ||
+    { rm -f "$1"; return 1; }
 }
 seed .agents/AGENTS.md                                    # writes a seed you do not have
 git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.claude/settings.json"   # prints one, to merge by hand

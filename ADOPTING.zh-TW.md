@@ -174,7 +174,8 @@ cd "$TARGET"
 TAG=vX.Y.Z
 seed() {
   [ ! -e "$1" ] || { echo "exists, not overwritten: $1" >&2; return 1; }
-  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/$1" > "$1"
+  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/$1" > "$1" ||
+    { rm -f "$1"; return 1; }
 }
 seed .agents/AGENTS.md                                    # 寫出你沒有的 seed
 git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.claude/settings.json"   # 印出內容，手動合併

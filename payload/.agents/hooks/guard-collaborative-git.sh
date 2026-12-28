@@ -218,6 +218,20 @@ if [[ $scan_command =~ gh ]]; then
   blocked_patterns+=("${gh_patterns[@]}")
 fi
 
+# `gh repo edit`, `archive`, `unarchive` and `rename` change repository settings,
+# which are a person's to change. They are not among the patterns above, so that
+# they have their own message; it reads each copy of the command that they read.
+repo_edit="(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+repo${gh_flags}[[:space:]]+(edit|archive|unarchive|rename)([[:space:];|&]|\$)"
+check_repo_edit() {  # <text>
+  local status=0
+  grep -Eq "$repo_edit" < <(printf '%s\n' "$1") || status=$?
+  case $status in
+    0) block "'$command' is refused: 'gh repo edit', 'archive', 'unarchive' and 'rename' change repository settings, and a person changes repository settings. Ask the user to run it. If it is only text, put the text in a file and pass the file with --body-file or -F." ;;
+    1) ;;
+    *) block "cannot search the command; refusing it." ;;
+  esac
+}
+
 rm_command_pattern="(^|[[:space:];|&'\"])([^[:space:];|&'\"]*/)?rm[[:space:]]+([^;|&]*)"
 
 if [[ "$scan_command" =~ $rm_command_pattern ]]; then
@@ -264,11 +278,53 @@ if [[ $scan_command == *log*clean* ]]; then
     || block "cannot read the command; refusing it."
 fi
 
+# `git diff`, `status`, `log` and `show` only read, and no alias can replace
+# them, so the word `clean` is taken out of the copy too where all that follows
+# one of them is plain text: `git diff --check: clean`. The git must start a
+# command or a line, a Markdown list mark or backquote aside, with only
+# --no-pager or -C <path> before the
+# subcommand. Plain text holds nothing the shell acts on; a quoted word, marked
+# with \003 here, is not plain. A closing backquote before `:` or `,` is allowed
+# where one opened before the git.
+# Nothing is taken out where the same command could make `git` or the text mean
+# something else: an alias, a function, a GIT_ variable, eval, a pipe into a
+# shell, or a variable run as a command.
+# Regex tests: a glob with two stars takes bash 3.2 seconds on a long text.
+redefines='alias|function|git[[:space:]]*\(|GIT_|eval|\|&?[[:space:]]*([^[:space:];|&]*[[:space:]/])?(ba|z|da|k)?sh([[:space:];|&)]|$)|(^|[;&|({[:cntrl:]]|(do|then|else)[[:space:]])[[:space:]]*"?\$[A-Za-z_{@*1-9]'
+if [[ $scan_command =~ git && $scan_command =~ clean && $command != *$'\\\n'* \
+  && ! $command =~ $redefines ]]; then
+  plain='[^][:cntrl:]$`()"'"'"'\\<>;|&]'
+  read_start='(^|(^|[^\\<>])[;&|])[[:space:]]*([-*+] +)?'
+  read_git='git( +--no-pager| +-C +[A-Za-z0-9_./~][A-Za-z0-9_./~-]*)* +(diff|status|log|show)([: ]'"$plain"'*)?'
+  read_end=' clean(( '"$plain"'*)?([;&|]|$))'
+  typed_read="s#(${read_start}${read_git})${read_end}#\\1 PATH\\8#g"
+  marked_read="s#(${read_start}\`${read_git}(\`[:,]${plain}*))${read_end}#\\1 PATH\\9#g"
+  # Twice each, since a match can hold the separator before the next one.
+  scan_command=$(printf '%s\n' "$scan_command" \
+    | sed -E -e $'s/QUOTED/\003/g' -e "$typed_read" -e "$typed_read" \
+      -e "$marked_read" -e "$marked_read" -e $'s/\003/QUOTED/g') \
+    || block "cannot read the command; refusing it."
+fi
+
+clean_pattern="git[[:space:]]([^;|&]*[[:space:]])?clean([[:space:];|&]|\$)"
 for pattern in "${blocked_patterns[@]}"; do
   if grep -Eq "$pattern" < <(printf '%s\n' "$scan_command"); then
+    if [ "$pattern" = "$clean_pattern" ]; then
+      words=$(grep -Eo "$pattern" < <(printf '%s\n' "$scan_command")) \
+        || block "cannot search the command; refusing it."
+      # Cut first: trimming a long text takes bash 3.2 seconds.
+      words=${words:0:200}
+      words=${words%%$'\n'*}
+      words=${words%"${words##*[![:space:];|&]}"}
+      block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary: the guard reads '$words' as git clean. Ask the user to run it directly. If it is only text, put it in a file and pass the file, with --body-file or -F."
+    fi
     block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
   fi
 done
+
+if [[ $scan_command =~ gh ]]; then
+  check_repo_edit "$scan_command"
+fi
 
 # What Git can undo: deleting a local branch or tag, a worktree or a tracked
 # file without force, and changing a remote. These are judged last, after every
@@ -320,6 +376,7 @@ check_gh_rewritten() {  # <text>
         block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
       fi
     done
+    check_repo_edit "$copy_scan"
   done
 }
 if [[ $command =~ gh ]]; then
@@ -703,9 +760,13 @@ search_copy() {  # <text>
   esac
 }
 search_copy "$split_copy"
+if [[ $split_copy =~ gh ]]; then check_repo_edit "$split_copy"; fi
 if [ "$plain_copy" != "$split_copy" ]; then
   search_copy "$plain_copy"
-  if [[ $plain_copy =~ gh ]]; then check_gh_raw "$plain_copy"; fi
+  if [[ $plain_copy =~ gh ]]; then
+    check_gh_raw "$plain_copy"
+    check_repo_edit "$plain_copy"
+  fi
 fi
 
 # More spellings of what the rules above refuse, each the rest of a git command

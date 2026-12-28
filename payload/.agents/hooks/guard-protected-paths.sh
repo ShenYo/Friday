@@ -655,7 +655,7 @@ for target in "${targets[@]}"; do
     from=("$event_cwd")
   else
     [ -z "$cd_unknown" ] \
-      || block "'$target' is relative, and $cd_unknown, so where it lands is unknown. Write it with an absolute path, or cd to a literal path."
+      || block "'$target' is relative, and $cd_unknown, so where it lands is unknown. Write it with an absolute path, or cd to a literal path. This is about how the path is written: write the path out and run it again."
     from=("${bases[@]}")
   fi
   for base in "${from[@]}"; do

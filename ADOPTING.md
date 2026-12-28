@@ -230,19 +230,21 @@ git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.claude/settings.json"   # 
 
 After the block above has set `TARGET` and `TAG`, this adds the pointer line to your `AGENTS.md` and Friday's entries
 to your `.gitignore`. It only appends what is not there yet, so running it again changes nothing. Read the diff.
+An `AGENTS.md` that is a link is left alone. If your `.gitignore` already has
+`docs/temp/*` and keeps a file there with a `!` line, delete the added `docs/temp/` line: it would hide that file.
 
 ```sh
-cd "$TARGET"
-grep -qF '.agents/AGENTS.md' AGENTS.md ||
-  printf '\n%s\n' 'Read `.agents/AGENTS.md` before working in this repository.' >> AGENTS.md
-add_ignores() {
+add_lines() {
+  cd "${TARGET:?set TARGET first}" || return 1
+  [ -L AGENTS.md ] || grep -qF '.agents/AGENTS.md' AGENTS.md ||
+    printf '\n%s\n' 'Read `.agents/AGENTS.md` before working in this repository.' >> AGENTS.md
   lines=$(git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.gitignore") || return 1
   [ -z "$(tail -c 1 .gitignore 2>/dev/null)" ] || echo >> .gitignore
   printf '%s\n' "$lines" | while IFS= read -r line; do
     grep -qxF -e "$line" .gitignore 2>/dev/null || printf '%s\n' "$line" >> .gitignore
   done
 }
-add_ignores
+add_lines
 ```
 
 If you keep your own `.gitleaks.toml`, add this block to it, or the managed scan fails on Friday's own files and stays red,

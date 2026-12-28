@@ -235,6 +235,7 @@ report() {
   echo "State:                  $words"
   branch=$(git -C "$root" symbolic-ref --short -q HEAD) || branch="a detached HEAD"
   [ "$branch" = main ] || echo "Note: the files compared are those of $branch; friday-sync works from main."
+  ! $here || $unborn || echo "Note: there is no origin/main here, so the files on disk were read, committed or not."
 
   echo ""
   if [ $((${#added[@]} + ${#changed[@]} + ${#removed[@]})) -eq 0 ]; then

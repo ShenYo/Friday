@@ -353,6 +353,7 @@ bash "$kit/bin/friday-lock" write "$c" >/dev/null
 run check
 check "no origin: a seed that is here is not listed as missing" lacks "$case_dir/check.log" "Seeds it would be offered:"
 check "no origin: in sync, exit 0" log_is check 0 "State:                  in sync"
+check "no origin: says what it read" log_is check 0 "Note: there is no origin/main here"
 rm "$c/.gitleaks.toml"
 jq '.seeds_offered = []' "$c/.friday-lock.json" > "$case_dir/lock" && cp "$case_dir/lock" "$c/.friday-lock.json"
 run check

@@ -185,19 +185,21 @@ git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.claude/settings.json"   # 
 
 上面的區塊設定好 `TARGET` 與 `TAG` 之後，下面的指令把指向行加進你的 `AGENTS.md`，把 Friday 的條目加進你的
 `.gitignore`。它只附加還沒有的內容，所以再執行一次不會有任何改變。請讀過 diff。
+如果 `AGENTS.md` 是連結，就不會動它。如果你的 `.gitignore` 已經有 `docs/temp/*`，並用 `!` 開頭的行保留
+其中的檔案，請刪掉新加的 `docs/temp/` 那一行：它會讓那個檔案也被忽略。
 
 ```sh
-cd "$TARGET"
-grep -qF '.agents/AGENTS.md' AGENTS.md ||
-  printf '\n%s\n' 'Read `.agents/AGENTS.md` before working in this repository.' >> AGENTS.md
-add_ignores() {
+add_lines() {
+  cd "${TARGET:?set TARGET first}" || return 1
+  [ -L AGENTS.md ] || grep -qF '.agents/AGENTS.md' AGENTS.md ||
+    printf '\n%s\n' 'Read `.agents/AGENTS.md` before working in this repository.' >> AGENTS.md
   lines=$(git -C "$FRIDAY" show "${TAG:?set TAG first}:payload/.gitignore") || return 1
   [ -z "$(tail -c 1 .gitignore 2>/dev/null)" ] || echo >> .gitignore
   printf '%s\n' "$lines" | while IFS= read -r line; do
     grep -qxF -e "$line" .gitignore 2>/dev/null || printf '%s\n' "$line" >> .gitignore
   done
 }
-add_ignores
+add_lines
 ```
 
 如果你保留自己的 `.gitleaks.toml`，請把下面這個區塊加進去，否則 managed scan 會在 Friday 自己的檔案上失敗，而且因為它讀取

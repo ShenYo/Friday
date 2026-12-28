@@ -55,6 +55,24 @@ expect "the first commit of a repository passes" 0 ""
 git add .env
 expect "a .env in the first commit is refused" 1 "'.env' $kind"
 
+# The refusal's advice, followed to the letter, lets the next commit through
+# and keeps the file (#187): in a new repository, in one with commits, and when
+# the file changed after it was staged.
+for state in unborn committed; do
+  new_repo "advice-$state"
+  : > readme
+  [ "$state" = unborn ] || commit_all
+  echo A=1 > .env
+  git add -A
+  echo A=2 > .env
+  expect "$state: a refused .env comes with the way to unstage it" 1 "git reset -q -- '.env'"
+  git reset -q -- '.env'
+  echo '.env' >> .gitignore
+  git add -A
+  expect "$state: after the advice the commit passes" 0 ""
+  [ "$(cat .env)" = A=2 ] || { echo "FAIL: $state: the advice changed the file"; failures=$((failures + 1)); }
+done
+
 new_repo added
 : > readme
 commit_all

@@ -743,6 +743,15 @@ if (cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/cl
   echo 'FAIL: malformed Claude guard command was accepted' >&2; exit 1
 fi
 grep -q 'Claude PreToolUse guard is not wired' "$run/claude-settings-failure.log"
+# `hooks` without `PreToolUse` is "no entry": only the self-check's message.
+jq 'del(.hooks.PreToolUse)' "$run/claude-settings.before" > "$run/fresh/.claude/settings.json"
+status=0
+(cd "$run/fresh" && bash .agents/hooks/check-collaborative-git.sh) > "$run/claude-no-pretooluse.log" 2>&1 || status=$?
+[ "$status" -eq 1 ] || { echo "FAIL: settings without PreToolUse: exit $status, expected 1" >&2; exit 1; }
+grep -q 'Claude PreToolUse guard is not wired' "$run/claude-no-pretooluse.log"
+if grep -q '^jq:' "$run/claude-no-pretooluse.log"; then
+  echo 'FAIL: settings without PreToolUse leaked a jq error' >&2; cat "$run/claude-no-pretooluse.log" >&2; exit 1
+fi
 cp "$run/claude-settings.before" "$run/fresh/.claude/settings.json"
 cmp "$run/claude-settings.before" "$run/fresh/.claude/settings.json"
 mkdir -p "$run/fresh/docs/history"

@@ -343,6 +343,23 @@ run check
 check "no commit: an edited managed file still reads drifted" log_is check 1 "State:                  drifted"
 check "no commit: does not say to commit the drift" lacks "$case_dir/check.log" "Commit them first"
 
+# --- commits, but no origin/main ------------------------------------------------
+# There is no ref to read the seeds from, so the files here are read.
+new_case
+git init -q -b main "$c"
+git -C "$c" commit -q --allow-empty -m "docs: a project of its own"
+cp -R "$kit/payload/." "$c/"
+bash "$kit/bin/friday-lock" write "$c" >/dev/null
+run check
+check "no origin: a seed that is here is not listed as missing" lacks "$case_dir/check.log" "Seeds it would be offered:"
+check "no origin: in sync, exit 0" log_is check 0 "State:                  in sync"
+check "no origin: says what it read" log_is check 0 "Note: there is no origin/main here"
+rm "$c/.gitleaks.toml"
+jq '.seeds_offered = []' "$c/.friday-lock.json" > "$case_dir/lock" && cp "$case_dir/lock" "$c/.friday-lock.json"
+run check
+check "no origin: a seed that is not here is still listed" \
+  test "$(sed -n '/^Seeds it would be offered:/,/^$/p' "$case_dir/check.log" | sed -n 's/^  //p')" = .gitleaks.toml
+
 echo ""
 echo "$((total - fails))/$total passed"
 [ "$fails" -eq 0 ]

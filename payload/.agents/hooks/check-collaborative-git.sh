@@ -53,7 +53,7 @@ jq -e '
     .timeout == 30 and
     .onFailure == "block" and
     .statusMessage == "Checking collaborative Git safety boundary";
-  any(.hooks.PreToolUse[];
+  any(.hooks.PreToolUse[]?;
     .matcher == "Bash" and any(.hooks[]; claude_guard)
   )
 ' --arg prefix "$claude_path_prefix" .claude/settings.json >/dev/null \

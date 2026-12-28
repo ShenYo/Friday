@@ -161,17 +161,18 @@ survey() {
 
   # The seeds the sync would offer, by friday-propagate's rule, read from the
   # last origin/main this clone fetched (nothing is fetched here).
-  # Before the first commit there is neither, so a seed is read from the files
-  # here (#184).
+  # Without that ref, as before the first commit (#184), a seed is read from
+  # the files here, so that one that is here is never listed as missing.
   ref=refs/remotes/origin/main
-  git -C "$root" rev-parse --verify -q "$ref" >/dev/null || ref=HEAD
+  here=false
+  git -C "$root" rev-parse --verify -q "$ref" >/dev/null || here=true
   unborn=false
-  git -C "$root" rev-parse --verify -q "$ref" >/dev/null || unborn=true
-  offered=$({ if $unborn; then cat "$root/$CONSUMER_LOCK"; else git -C "$root" show "$ref:$CONSUMER_LOCK"; fi; } 2>/dev/null \
+  ! $here || git -C "$root" rev-parse --verify -q HEAD >/dev/null || unborn=true
+  offered=$({ if $here; then cat "$root/$CONSUMER_LOCK"; else git -C "$root" show "$ref:$CONSUMER_LOCK"; fi; } 2>/dev/null \
     | jq -r '.seeds_offered? // [] | arrays | .[] | strings' 2>/dev/null)
   offers=()
   for rel in ${seeds+"${seeds[@]}"}; do
-    if $unborn; then [ ! -e "$root/$rel" ] || continue
+    if $here; then [ ! -e "$root/$rel" ] || continue
     else git -C "$root" cat-file -e "$ref:$rel" 2>/dev/null && continue
     fi
     case $'\n'"$offered"$'\n' in *$'\n'"$rel"$'\n'*) continue ;; esac
@@ -234,6 +235,7 @@ report() {
   echo "State:                  $words"
   branch=$(git -C "$root" symbolic-ref --short -q HEAD) || branch="a detached HEAD"
   [ "$branch" = main ] || echo "Note: the files compared are those of $branch; friday-sync works from main."
+  ! $here || $unborn || echo "Note: there is no origin/main here, so the files on disk were read, committed or not."
 
   echo ""
   if [ $((${#added[@]} + ${#changed[@]} + ${#removed[@]})) -eq 0 ]; then

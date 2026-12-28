@@ -324,6 +324,24 @@ check "old seed: the consumer's file is left alone" test -f "$c/.github/workflow
 check "old seed: the lock still lists it" bash -c \
   "git -C '$c' show chore/sync-managed-core-v1.1.0:.friday-lock.json | jq -e '.seeds_offered | index(\".github/workflows/friday-behind.yml\")' >/dev/null"
 
+# --- installed, not committed yet (#184) ---------------------------------------
+new_case
+git init -q -b main "$c"
+cp -R "$kit/payload/." "$c/"
+bash "$kit/bin/friday-lock" write "$c" >/dev/null
+run check
+check "no commit: exit 1, never reads as in sync" log_is check 1 "State:                  not committed yet"
+check "no commit: no seed reads as missing" lacks "$case_dir/check.log" "Seeds it would be offered:"
+check "no commit: says to commit first" log_is check 1 "Commit them first"
+rm "$c/.gitleaks.toml"
+jq '.seeds_offered = []' "$c/.friday-lock.json" > "$case_dir/lock" && cp "$case_dir/lock" "$c/.friday-lock.json"
+run check
+check "no commit: a seed that is not there is still listed" \
+  test "$(sed -n '/^Seeds it would be offered:/,/^$/p' "$case_dir/check.log" | sed -n 's/^  //p')" = .gitleaks.toml
+echo edit >> "$c/$(managed | sed -n 1p)"
+run check
+check "no commit: an edited managed file still reads drifted" log_is check 1 "State:                  drifted"
+
 echo ""
 echo "$((total - fails))/$total passed"
 [ "$fails" -eq 0 ]

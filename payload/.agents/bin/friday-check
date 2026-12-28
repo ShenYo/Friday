@@ -13,7 +13,7 @@
 #
 # Exit status:
 #   0   in sync, nothing to do
-#   1   there are differences
+#   1   there are differences, or the repository has no commit yet
 #   2   an error; never read as in sync
 #
 # .agents/bin/friday-sync sources this file for everything up to the report.
@@ -91,7 +91,7 @@ open_friday() { # <wanted tag, or empty for the highest>
 blob() { git -C "$kit" show "$tree:payload/$1"; }
 
 # Sets from, from_ref, older, state, drifted, added, changed, removed, own,
-# offers and between.
+# offers, between and unborn.
 survey() {
   local out rel r commit offered ref why
   read_release_list
@@ -161,13 +161,19 @@ survey() {
 
   # The seeds the sync would offer, by friday-propagate's rule, read from the
   # last origin/main this clone fetched (nothing is fetched here).
+  # Before the first commit there is neither, so a seed is read from the files
+  # here (#184).
   ref=refs/remotes/origin/main
   git -C "$root" rev-parse --verify -q "$ref" >/dev/null || ref=HEAD
-  offered=$(git -C "$root" show "$ref:$CONSUMER_LOCK" 2>/dev/null \
+  unborn=false
+  git -C "$root" rev-parse --verify -q "$ref" >/dev/null || unborn=true
+  offered=$({ if $unborn; then cat "$root/$CONSUMER_LOCK"; else git -C "$root" show "$ref:$CONSUMER_LOCK"; fi; } 2>/dev/null \
     | jq -r '.seeds_offered? // [] | arrays | .[] | strings' 2>/dev/null)
   offers=()
   for rel in ${seeds+"${seeds[@]}"}; do
-    git -C "$root" cat-file -e "$ref:$rel" 2>/dev/null && continue
+    if $unborn; then [ ! -e "$root/$rel" ] || continue
+    else git -C "$root" cat-file -e "$ref:$rel" 2>/dev/null && continue
+    fi
     case $'\n'"$offered"$'\n' in *$'\n'"$rel"$'\n'*) continue ;; esac
     offers+=("$rel")
   done
@@ -209,7 +215,8 @@ report() {
   local rel r branch words
   case "$state" in
     "in sync")
-      if [ ${#offers[@]} -eq 0 ]; then words="in sync"
+      if $unborn; then words="not committed yet: the managed files are here, and this repository has no commit"
+      elif [ ${#offers[@]} -eq 0 ]; then words="in sync"
       else words="seeds to offer: the managed files match, and seeds are missing here"; fi ;;
     behind) words="behind: the release changed managed files" ;;
     drifted) words="drifted: managed files were edited here, and friday-sync refuses until that is reconciled" ;;
@@ -297,6 +304,10 @@ main() {
   echo ""
   if $older; then
     echo "Nothing is to be done: friday-sync does not go back to an older release."
+    exit 1
+  fi
+  if $unborn; then
+    echo "Commit them first, then run this again."
     exit 1
   fi
   if [ ${#own[@]} -gt 0 ]; then

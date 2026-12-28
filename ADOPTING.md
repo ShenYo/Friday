@@ -31,7 +31,8 @@ not written down.
 Prerequisites are Git, Bash and `jq`; `friday-propagate` also needs `gh`,
 authenticated, with push access to each consumer; and the `agy` hook adapter
 also needs `mktemp`, `perl`, and `sleep` (without any of `jq`, `git`, `bash`,
-`mktemp`, `perl`, or `sleep`, every `agy` `run_command` is denied). `.agents/bin/setup.sh` and
+`mktemp`, `perl`, or `sleep`, every `agy` `run_command` is denied). A consumer that takes later releases
+needs an `origin` remote with a `main` branch. `.agents/bin/setup.sh` and
 the `CLAUDE.md`
 seed ship from `v1.1.0`; a release before that (`v1.0.0`, `v1.0.1`) has neither,
 its installer wires the clone itself, and a project installed from one has no
@@ -50,8 +51,9 @@ uncommitted edits, so `install.sh` never installs what it holds. It installs a
 release: the highest annotated tag `vX.Y.Z` on `origin`, chosen and checked the way
 `friday-propagate` does (on `origin` as the same tag object, reachable from
 `main`). It exports that release's tree and runs the release's own `install.sh`
-on it, so the lock records the release's commit and tag whatever the checkout
-looks like. `--working-tree` installs the checkout as it
+on it, so what is installed does not depend on what the checkout
+looks like. The lock records the release's tag and the last commit in it that changed `payload/`, which
+can differ from the release's commit that the install prints. `--working-tree` installs the checkout as it
 is, with a warning, for developing Friday itself.
 
 ## A blank repository
@@ -185,21 +187,39 @@ nothing is written. Look only at the path on each `SEED` or `CONFLICT` line.
 | --- | --- | --- |
 | `SEED AGENTS.md` | your root pointer | **expected** — keep yours; it only has to point at `.agents/AGENTS.md` |
 | `SEED CLAUDE.md` | your root pointer for Claude Code | **expected** — keep yours; it only has to import `.agents/AGENTS.md`. If it is missing, `setup.sh` (v1.1.0 on) creates it from the seed |
-| `SEED .agents/AGENTS.md` | your routing table | **expected** — keep yours; add Friday's routing rows to it |
+| `SEED .agents/AGENTS.md` | your routing table | **expected** — keep yours and add Friday's routing rows to it; if it is missing, take the seed, or the self-check fails |
 | `SEED .agents/protected-paths.conf` | your protected-paths list | **expected** — keep yours; if it is missing, nothing is protected until you add one (an empty copy of the seed is enough to start) |
 | `SEED .gitignore` | yours | **expected** — append Friday's entries |
 | `SEED .gitleaks.toml` | your gitleaks configuration | **expected** — keep yours, with the allowlist block below; the managed `secret-scan.yml` reads it, and fails until the project has one (a copy of the seed is enough to start) |
-| `SEED .claude/settings.json` | your runtime wiring | **expected** — add Friday's handler to your `hooks` array, do not replace the file; if it is missing the install's self-check fails until you do |
-| `SEED .codex/hooks.json` | your Codex wiring | **expected** — same |
+| `SEED .claude/settings.json` | your runtime wiring | **expected** — add Friday's three handlers ([below](#the-runtime-handlers)), do not replace the file; if it is missing the install's self-check fails until you do |
+| `SEED .codex/hooks.json` | your Codex wiring | **expected** — add Friday's one handler, do not replace the file; the self-check fails without it |
 | `SEED .agents/hooks.json` | your `agy` wiring | **expected** — add Friday's `friday-guards` group, do not replace the file; if it is missing the install's self-check fails until you do |
-| `CONFLICT core.hooksPath` | another hook manager, such as husky, is already wired | **decide first** — wiring Friday's hooks replaces it, so fold its checks into a reviewed change, then unset it |
-| `CONFLICT .git/hooks` | hooks that `core.hooksPath` would stop running | **decide first** — move what they do into the reviewed hooks, or drop them deliberately |
+| `SEED .agents/auto-merge` | your auto-merge switch | **optional** — keep yours; if it is missing, that means `on`: an agent may arm auto-merge where [the conditions](#auto-merge) hold. Write `off` to opt out |
+| `SEED .github/rulesets/main.json` | your branch ruleset | **optional** — take the seed if you want [the server-side ruleset](#the-server-side-ruleset); the self-check does not need it |
+| `CONFLICT core.hooksPath` | another hook manager, such as husky, is already wired | **decide first** — wiring Friday's hooks replaces it, so move its checks to CI in a reviewed change, then unset it |
+| `CONFLICT .git/hooks` | hooks that `core.hooksPath` would stop running | **decide first** — move what they do to CI, or drop them deliberately |
 | `CONFLICT .claude/skills/<name>` | a Skill link `setup.sh` would make is blocked, or two Skills share a name | **decide first** — rename or remove the one in the way |
 | **`CONFLICT` on anything else** | **the managed core** | **a real conflict** — see below |
 
 The `SEED` lines are the files Friday seeds and then leaves to you (the full list is the `!` entries in `bin/managed-core.txt`). Everything
 else it ships is the managed core, which must end up byte-identical. A managed
 file that is already identical is not a conflict; it reads `IDENTICAL`.
+
+A project's own commit-time checks (tests, lint) have no place in the managed hooks today, because an edited hook
+reads `drifted`: move them to CI.
+
+To get a seed from the release you installed, or to read it beside your own copy:
+
+```sh
+cd "$TARGET"
+TAG=vX.Y.Z   # the tag on the install's first line
+seed() {
+  [ ! -e "$1" ] || { echo "exists, not overwritten: $1" >&2; return 1; }
+  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "$TAG:payload/$1" > "$1"
+}
+seed .agents/AGENTS.md                                    # writes a seed you do not have
+git -C "$FRIDAY" show "$TAG:payload/.claude/settings.json"   # prints one, to merge by hand
+```
 
 If you keep your own `.gitleaks.toml`, add this block to it, or the managed scan fails on Friday's own files and stays red,
 because it reads the whole history. The lock records a sha256 beside the name `secret-scan`, which reads as a key, and
@@ -217,6 +237,39 @@ The managed `secret-scan.yml` scans the whole Git history, so one old leaked or 
 allowlisted. It runs on a push to `main` only (and on pull requests), on `ubuntu-latest`, so it uses Actions minutes in a
 private repository. A project that already runs gitleaks gets a second scan.
 
+### The runtime handlers
+
+The self-check stops at the first thing missing, so wire all of these before you run it:
+
+| File | Matcher | Friday's handler |
+| --- | --- | --- |
+| `.claude/settings.json` | `Bash` | the collaborative Git guard |
+| `.claude/settings.json` | `Bash` | the protected-paths guard |
+| `.claude/settings.json` | `Write\|Edit\|MultiEdit\|NotebookEdit` | the protected-paths guard, the same command |
+| `.codex/hooks.json` | `^(Bash\|apply_patch)$` | the collaborative Git guard, in the only entry with this matcher |
+| `.agents/hooks.json` | `run_command`, in a group `friday-guards` | the `agy` adapter |
+
+It also needs `.agents/AGENTS.md`. For a wiring file you do not have, `seed` it. For one you have, these add
+Friday's entries to it; run each once, and read the diff. Where your `.codex/hooks.json` already has an entry with
+Friday's matcher, move Friday's handler into that entry's `hooks` array instead.
+
+```sh
+# Claude Code: Friday's two matcher entries, three handlers
+git -C "$FRIDAY" show "$TAG:payload/.claude/settings.json" \
+  | jq -s '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]' - .claude/settings.json > settings.new
+diff .claude/settings.json settings.new; mv settings.new .claude/settings.json
+
+# Codex: Friday's entry
+git -C "$FRIDAY" show "$TAG:payload/.codex/hooks.json" \
+  | jq -s '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]' - .codex/hooks.json > hooks.new
+diff .codex/hooks.json hooks.new; mv hooks.new .codex/hooks.json
+
+# agy: Friday's group
+git -C "$FRIDAY" show "$TAG:payload/.agents/hooks.json" \
+  | jq -s '.[1] + {"friday-guards": .[0]["friday-guards"]}' - .agents/hooks.json > agy.new
+diff .agents/hooks.json agy.new; mv agy.new .agents/hooks.json
+```
+
 ### A real conflict
 
 A CONFLICT on one of the twenty-seven managed-core files means your copy and
@@ -225,11 +278,14 @@ the release you are taking:
 
 ```sh
 git -C "$FRIDAY" show "vX.Y.Z:payload/<path>" | diff - "$TARGET/<path>"
+# Take Friday's version. Commit yours first: this writes over it.
+git -C "$FRIDAY" show "vX.Y.Z:payload/<path>" > "$TARGET/<path>"
 ```
 
 Take Friday's version unless you can say precisely why yours differs. If you
 keep a difference, it is no longer managed core and this whole mechanism
-stops being able to tell you anything about it. Then run the install again.
+stops being able to tell you anything about it. A hook or script must stay executable (`chmod +x`).
+Then run the install again.
 
 ### What the install does for you
 
@@ -303,12 +359,24 @@ payload is the release the consumer took. Once Friday has moved on it reads
 `behind`, and [Staying current](#staying-current) says what brings the consumer up to the
 next release.
 
+The first commit passes through the hooks the install just wired. They want a typed subject and, for a change
+this large, a body:
+
+```sh
+cd "$TARGET"
+git add -- <the files you reviewed>
+git commit -m "chore: adopt Friday vX.Y.Z" \
+  -m "Install Friday vX.Y.Z so that Git and the agent runtimes run its hooks and guards."
+```
+
+Then put [the line for after a clone](#after-every-clone) in your project's README.
+
 ### The server-side ruleset
 
 The hooks are local, and `gh` or the REST API passes them by. The server-side
 part is a GitHub ruleset on the default branch, and a full install gives you the
-file for it, `.github/rulesets/main.json` (with `--managed-only` you copy
-`payload/.github/rulesets/main.json` from the release by hand): no deletion, no force push, changes
+file for it, `.github/rulesets/main.json` (with `--managed-only` you get it with
+`seed .github/rulesets/main.json`): no deletion, no force push, changes
 through a pull request, and one approving review from the code owner. It is a
 seed, so you may edit it, and the install never applies it: the owner does, with
 their own admin login, using the commands in
@@ -401,7 +469,7 @@ a release older than the one in use. Exit status: `0` done or nothing to do, `1`
 refused, or the push or pull request failed (the reason is printed), `2` an
 error.
 
-Both need `git` and `jq` (the sync also `gh`) and no Friday checkout: they clone
+Both need `git` and `jq` (the sync also `gh`, and an `origin` remote with a `main` branch) and no Friday checkout: they clone
 the repository `.friday-lock.json` names (`friday.repo`, so a fork works) into a
 temporary directory and remove it on exit. `FRIDAY_URL` names another URL or path
 to clone from, for tests. **They run code of Friday's release tags**, so a
@@ -434,7 +502,9 @@ two scripts yet gets them with one sync run from a Friday checkout (step 1).
    `bash "$FRIDAY/bin/friday-propagate" --status ~/path/to/consumer ...`. It exits
    `0` when all are in sync with no seed to offer, `3` when something is not or a
    consumer has seeds to offer (even with its lock `in sync`), `2` on a tool error
-   or an unreadable row.
+   or an unreadable row. `TAG` is the release compared with, not the one the consumer is on, and `LOCK` says how
+   the consumer's `origin/main` stands against it (`behind` for one on an older release). The release a consumer
+   is on is `friday.tag` in its `.friday-lock.json`.
 4. Review and merge each pull request. A person does this. Then do step 2 on
    every machine.
 
@@ -462,7 +532,9 @@ On every machine that has a clone of that consumer:
    left to change.
 3. If the pull request changed `.codex/hooks.json`, Codex skips the project's
    hooks until you trust them again: open the project in Codex, run `/hooks`, and
-   trust them. A change to the hook scripts alone needs no new trust.
+   trust them. A change to the hook scripts alone needs no new trust. To see that the hooks run, ask Codex to run
+   `git branch -d friday-trust-probe`: the guard answers `BLOCKED:`. An answer from Git that there is no such
+   branch means they do not.
 4. Start a new agent session in the project, so it loads the new files.
 
 ### 3. Before running Friday on a machine
@@ -490,6 +562,9 @@ what to do about it, is in
 [Knowing where a consumer stands](./docs/updating-consumers.md#knowing-where-a-consumer-stands).
 
 ## After every clone
+
+A teammate reads your project, not this page, so put this line in the project's README:
+"After you clone, run `bash .agents/bin/setup.sh`: Git does not clone the hook setting."
 
 `core.hooksPath` is per-clone config that is never cloned. A fresh clone or a CI
 checkout runs **no commit-time hook** until someone sets it again. After cloning,

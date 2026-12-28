@@ -45,6 +45,8 @@ compatible rule.
 6. **Git state.** Before an edit batch and before a commit, inspect the
    current branch, `HEAD`, and working-tree status. Repeat that inspection
    after an external change, branch switch, or unexpected drift.
+   After a clone, run `bash .agents/bin/setup.sh`: Git does not clone the hook
+   setting, so a fresh clone runs no commit or push hook until then.
 7. **Portable requirements.** Every project-required workflow outcome lives in
    project-controlled documentation, tests, or automation. Personal or vendor
    Skills may assist but are optional; when absent, follow the project contract

@@ -22,7 +22,7 @@
 
 ## 先備條件
 
-先備條件是 Git、Bash 與 `jq`；`friday-propagate` 另需 `gh`，且須已登入，並對每個 consumer 有 push 權限；`agy` hook adapter 另需 `mktemp`、`perl` 與 `sleep`（若缺少 `jq`、`git`、`bash`、`mktemp`、`perl` 或 `sleep` 任一項，所有 `agy` `run_command` 皆會被拒絕）。`.agents/bin/setup.sh` 與 `CLAUDE.md` seed 從 `v1.1.0` 起才附帶；更早的 release
+先備條件是 Git、Bash 與 `jq`；`friday-propagate` 另需 `gh`，且須已登入，並對每個 consumer 有 push 權限；`agy` hook adapter 另需 `mktemp`、`perl` 與 `sleep`（若缺少 `jq`、`git`、`bash`、`mktemp`、`perl` 或 `sleep` 任一項，所有 `agy` `run_command` 皆會被拒絕）。要取得之後 release 的 consumer 需要帶有 `main` branch 的 `origin` remote。`.agents/bin/setup.sh` 與 `CLAUDE.md` seed 從 `v1.1.0` 起才附帶；更早的 release
 （`v1.0.0`、`v1.0.1`）兩者都沒有，它的安裝程式自己為 clone 接線，從這類 release 安裝的專案也沒有 `setup.sh`
 可在 clone 之後執行（那裡全新 clone 缺少的是 `git config core.hooksPath .agents/githooks`）。安裝程式是本機
 Friday checkout 裡的一支腳本；還沒有的話，一行就能取得（路徑只是慣例，不是必要條件：腳本會從自己所在的位置找到 kit）：
@@ -34,8 +34,8 @@ git clone https://github.com/ShenYo/Friday.git ~/.Friday
 那個 checkout 是開發用 checkout，常常停在 feature branch 上或有未提交的修改，所以 `install.sh`
 絕不安裝它手上的內容。它安裝的是一個 release：`origin` 上最高的 annotated tag `vX.Y.Z`，挑選與檢查的方式與
 `friday-propagate` 相同（在 `origin` 上是同一個 tag object，且可從 `main` 到達）。它會匯出該 release
-的 tree，並在其上執行該 release 自己的 `install.sh`，因此不論 checkout 長什麼樣子，lock 記錄的都是
-release 的 commit 與 tag。`--working-tree` 則照原樣安裝這個 checkout，會附上警告，
+的 tree，並在其上執行該 release 自己的 `install.sh`，因此裝進去的內容不受 checkout 現況影響。
+lock 記錄的是 release 的 tag，以及該 release 中最後一次修改 `payload/` 的 commit；它可能和安裝時印出的 release commit 不同。`--working-tree` 則照原樣安裝這個 checkout，會附上警告，
 只供開發 Friday 本身使用。
 
 ## 空 repository
@@ -146,20 +146,37 @@ self-check 仍在最後執行，在帶有 guard 接線的 seeds（`.claude/setti
 | --- | --- | --- |
 | `SEED AGENTS.md` | 你的 root pointer | **預期** —— 保留你的；它只需要指向 `.agents/AGENTS.md` |
 | `SEED CLAUDE.md` | 你給 Claude Code 的 root pointer | **預期** —— 保留你的；它只需要 import `.agents/AGENTS.md`。缺少時由 `setup.sh`（v1.1.0 起）從 seed 建立 |
-| `SEED .agents/AGENTS.md` | 你的路由表 | **預期** —— 保留你的；把 Friday 的路由列加進去 |
+| `SEED .agents/AGENTS.md` | 你的路由表 | **預期** —— 保留你的；把 Friday 的路由列加進去；缺少時要取得 seed，否則 self-check 會失敗 |
 | `SEED .agents/protected-paths.conf` | 你的 protected-paths 清單 | **預期** —— 保留你的；缺少時在你加上之前什麼都不受保護（先放一份空的 seed 即可） |
 | `SEED .gitignore` | 你的 | **預期** —— 把 Friday 的條目附加上去 |
 | `SEED .gitleaks.toml` | 你的 gitleaks 設定 | **預期** —— 保留你的，並加上下方的 allowlist 區塊；managed 的 `secret-scan.yml` 會讀它，專案沒有時會失敗（先放一份 seed 的副本即可） |
-| `SEED .claude/settings.json` | 你的 runtime 接線 | **預期** —— 把 Friday 的 handler 加進你的 `hooks` 陣列，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
-| `SEED .codex/hooks.json` | 你的 Codex 接線 | **預期** —— 同上 |
+| `SEED .claude/settings.json` | 你的 runtime 接線 | **預期** —— 加入 Friday 的三個 handler（[見下](#runtime-的-handler)），不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
+| `SEED .codex/hooks.json` | 你的 Codex 接線 | **預期** —— 加入 Friday 的一個 handler，不要替換整個檔案；缺少它 self-check 會失敗 |
 | `SEED .agents/hooks.json` | 你的 `agy` 接線 | **預期** —— 把 Friday 的 `friday-guards` 群組加進去，不要替換整個檔案；缺少時，在你加上之前安裝的 self-check 會失敗 |
-| `CONFLICT core.hooksPath` | 已經接上另一套 hook 管理工具（例如 husky） | **先決定** —— 接上 Friday 的 hook 會取代它，所以先把它的檢查併進一個經過審查的變更，再取消這項設定 |
-| `CONFLICT .git/hooks` | `core.hooksPath` 生效後就不會再執行的 hook | **先決定** —— 把它們做的事移進經過審查的 hook，或刻意捨棄 |
+| `SEED .agents/auto-merge` | 你的 auto-merge 開關 | **選用** —— 保留你的；缺少等於 `on`：在[條件](#auto-merge)成立時 agent 可以開啟 auto-merge。要關閉就寫 `off` |
+| `SEED .github/rulesets/main.json` | 你的 branch ruleset | **選用** —— 需要 [server 端的 ruleset](#server-端的-ruleset) 時才取得 seed；self-check 不需要它 |
+| `CONFLICT core.hooksPath` | 已經接上另一套 hook 管理工具（例如 husky） | **先決定** —— 接上 Friday 的 hook 會取代它，所以先用一個經過審查的變更把它的檢查移到 CI，再取消這項設定 |
+| `CONFLICT .git/hooks` | `core.hooksPath` 生效後就不會再執行的 hook | **先決定** —— 把它們做的事移到 CI，或刻意捨棄 |
 | `CONFLICT .claude/skills/<name>` | `setup.sh` 要建立的 Skill 連結被擋住，或兩個 Skill 同名 | **先決定** —— 改名或移除擋路的那一個 |
 | **其他任何檔案的 `CONFLICT`** | **managed core** | **真衝突** —— 見下 |
 
 `SEED` 列是 Friday 只負責 seed、之後就交給你的檔案（完整清單見 `bin/managed-core.txt` 中以 `!` 開頭的條目）。它發出的其他東西都是
 managed core，最終必須 byte-identical。已經完全相同的 managed 檔案不是衝突，會顯示為 `IDENTICAL`。
+
+專案自己在 commit 時做的檢查（測試、lint）目前在 managed hook 裡沒有位置，因為改過的 hook 會是 `drifted`：請移到 CI。
+
+從你安裝的 release 取得 seed，或讀它來和自己的版本對照：
+
+```sh
+cd "$TARGET"
+TAG=vX.Y.Z   # 安裝輸出第一行的 tag
+seed() {
+  [ ! -e "$1" ] || { echo "exists, not overwritten: $1" >&2; return 1; }
+  mkdir -p "$(dirname "$1")" && git -C "$FRIDAY" show "$TAG:payload/$1" > "$1"
+}
+seed .agents/AGENTS.md                                    # 寫出你沒有的 seed
+git -C "$FRIDAY" show "$TAG:payload/.claude/settings.json"   # 印出內容，手動合併
+```
 
 如果你保留自己的 `.gitleaks.toml`，請把下面這個區塊加進去，否則 managed scan 會在 Friday 自己的檔案上失敗，而且因為它讀取
 整個歷史而一直是紅的。lock 在 `secret-scan` 這個名稱旁記錄了 sha256，會被當成 key；
@@ -176,6 +193,37 @@ paths = ['''^\.friday-lock\.json$''', '''(^|/)\.agents/hooks/check-collaborative
 managed 的 `secret-scan.yml` 會掃描整個 Git 歷史，所以一個舊的外洩或 fixture 憑證會讓它一直紅，直到被 allowlist。它只在推送到
 `main`（以及 pull request）時執行，用 `ubuntu-latest`，所以在 private repository 會用掉 Actions 分鐘數。已經在跑 gitleaks 的專案會多一次掃描。
 
+### runtime 的 handler
+
+self-check 一次只回報第一個缺少的項目，所以執行前先把下面這些全部接好：
+
+| 檔案 | matcher | Friday 的 handler |
+| --- | --- | --- |
+| `.claude/settings.json` | `Bash` | collaborative Git guard |
+| `.claude/settings.json` | `Bash` | protected-paths guard |
+| `.claude/settings.json` | `Write\|Edit\|MultiEdit\|NotebookEdit` | protected-paths guard，同一個 command |
+| `.codex/hooks.json` | `^(Bash\|apply_patch)$` | collaborative Git guard，放在唯一使用這個 matcher 的條目 |
+| `.agents/hooks.json` | `run_command`，位於 `friday-guards` 群組 | `agy` adapter |
+
+它也需要 `.agents/AGENTS.md`。沒有的接線檔用 `seed` 取得。已經有的，用下面的指令把 Friday 的條目加進去；每個只執行一次，並讀過 diff。如果你的 `.codex/hooks.json` 已經有使用 Friday matcher 的條目，改把 Friday 的 handler 移進該條目的 `hooks` 陣列。
+
+```sh
+# Claude Code: Friday 的兩個 matcher 條目，共三個 handler
+git -C "$FRIDAY" show "$TAG:payload/.claude/settings.json" \
+  | jq -s '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]' - .claude/settings.json > settings.new
+diff .claude/settings.json settings.new; mv settings.new .claude/settings.json
+
+# Codex: Friday 的條目
+git -C "$FRIDAY" show "$TAG:payload/.codex/hooks.json" \
+  | jq -s '.[1].hooks.PreToolUse += .[0].hooks.PreToolUse | .[1]' - .codex/hooks.json > hooks.new
+diff .codex/hooks.json hooks.new; mv hooks.new .codex/hooks.json
+
+# agy: Friday 的群組
+git -C "$FRIDAY" show "$TAG:payload/.agents/hooks.json" \
+  | jq -s '.[1] + {"friday-guards": .[0]["friday-guards"]}' - .agents/hooks.json > agy.new
+diff .agents/hooks.json agy.new; mv agy.new .agents/hooks.json
+```
+
 ### 真衝突
 
 CONFLICT 出現在二十七個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
@@ -183,10 +231,13 @@ CONFLICT 出現在二十七個 managed-core 檔案之一，代表你的副本與
 
 ```sh
 git -C "$FRIDAY" show "vX.Y.Z:payload/<path>" | diff - "$TARGET/<path>"
+# 採用 Friday 的版本。先 commit 你的版本：這會覆蓋它。
+git -C "$FRIDAY" show "vX.Y.Z:payload/<path>" > "$TARGET/<path>"
 ```
 
 除非你能精確說出你的版本為什麼不同，否則採用 Friday 的版本。如果你保留了差異，
-那個檔案就不再是 managed core，整套機制也就再也無法告訴你任何關於它的事。然後再執行一次安裝。
+那個檔案就不再是 managed core，整套機制也就再也無法告訴你任何關於它的事。hook 與 script 必須保持可執行（`chmod +x`）。
+然後再執行一次安裝。
 
 ### 安裝替你做了什麼
 
@@ -245,12 +296,23 @@ bash "$TARGET/.agents/hooks/check-collaborative-git.sh"
 那個 checkout 的 payload 就是消費端採用的 release 時，它才會顯示 `in sync`。Friday 往前走之後它會顯示
 `behind`，[持續保持最新](#持續保持最新)說明怎麼把消費端帶到下一個 release。
 
+第一個 commit 會經過安裝剛接好的 hook。它們要求帶類型的 subject，而這麼大的變更還需要 body：
+
+```sh
+cd "$TARGET"
+git add -- <你審查過的檔案>
+git commit -m "chore: adopt Friday vX.Y.Z" \
+  -m "Install Friday vX.Y.Z so that Git and the agent runtimes run its hooks and guards."
+```
+
+然後把[clone 之後的那一行](#每次-clone-之後)放進你專案的 README。
+
 ### Server 端的 ruleset
 
 hook 只在本機，`gh` 或 REST API 可以繞過它。Server 端的那一層是 default branch 上的 GitHub
 ruleset，完整安裝會給你它的檔案
-`.github/rulesets/main.json`（用 `--managed-only` 安裝的話，要自己從 release 把
-`payload/.github/rulesets/main.json` 複製過來）：不可刪除、不可 force push、變更要經過
+`.github/rulesets/main.json`（用 `--managed-only` 安裝的話，用
+`seed .github/rulesets/main.json` 取得）：不可刪除、不可 force push、變更要經過
 pull request，並要 code owner 的一個 approving review。它是 seed，你可以修改；安裝不會套用它，
 由 owner 用自己的 admin 登入，照
 [enforcement reference](payload/.agents/docs/git-guideline/enforcement.md#the-server-side-ruleset)
@@ -321,7 +383,7 @@ managed 檔案的本機修改、會提供的 seed，以及中間每個 release �
 `friday-propagate` 拒絕的（工作目錄不乾淨、managed 檔案被改過、branch 已存在）照樣拒絕並說明原因，
 `--to` 指定比目前更舊的 release 也會拒絕。結束碼：`0` 完成或不需要做、`1` 拒絕，或 push、開 pull request 失敗（會印出原因）、`2` 錯誤。
 
-兩者只需要 `git` 與 `jq`（同步另需 `gh`），不需要本機有 Friday checkout：它們把 `.friday-lock.json` 指名的
+兩者只需要 `git` 與 `jq`（同步另需 `gh`，以及帶有 `main` branch 的 `origin` remote），不需要本機有 Friday checkout：它們把 `.friday-lock.json` 指名的
 repository（`friday.repo`，所以 fork 也適用）clone 到暫存目錄，結束時移除。測試時可用 `FRIDAY_URL` 指定其他
 URL 或路徑。**它們會執行 Friday release tag 上的程式碼**，consumer 等於信任能在那裡 push tag 的人。
 還沒有這兩個 script 的 consumer，要先由 Friday checkout 做一次同步（第 1 節）取得。
@@ -344,7 +406,8 @@ URL 或路徑。**它們會執行 Friday release tag 上的程式碼**，consume
    開著的 sync pull request，以及 `SEEDS TO OFFER`），執行
    `bash "$FRIDAY/bin/friday-propagate" --status ~/path/to/consumer ...`。全部 `in sync` 且沒有 seed 要提供時
    結束碼為 `0`；有任何一個不是，或有 consumer 有 seed 要提供（即使它的 lock 是 `in sync`）則為 `3`；
-   工具錯誤或某列讀不到則為 `2`。
+   工具錯誤或某列讀不到則為 `2`。`TAG` 是拿來比較的 release，不是 consumer 所在的版本；`LOCK` 表示 consumer 的
+   `origin/main` 相對於它的狀態（較舊版本的 consumer 會是 `behind`）。consumer 所在的 release 是它 `.friday-lock.json` 裡的 `friday.tag`。
 4. 由人 review 並 merge 每個 pull request，然後在每台機器上做第 2 節。
 
 檢查：merge 之後，`bash "$FRIDAY/bin/friday-lock" check "$CONSUMER"` 會顯示 `in sync`。更多細節見[把變更帶到各個 consumer](./docs/updating-consumers.md#carrying-a-change-out-to-consumers)。
@@ -366,7 +429,7 @@ URL 或路徑。**它們會執行 Friday release tag 上的程式碼**，consume
    ```
 
    檢查：`(cd "$CONSUMER" && bash .agents/bin/setup.sh --check)` 回報沒有需要變更的地方。
-3. 如果這個 pull request 改了 `.codex/hooks.json`，在你重新信任之前，Codex 會跳過這個專案的 hook：在 Codex 裡打開這個專案，執行 `/hooks` 並重新信任。如果只改了 hook 腳本本身，不需要重新信任。
+3. 如果這個 pull request 改了 `.codex/hooks.json`，在你重新信任之前，Codex 會跳過這個專案的 hook：在 Codex 裡打開這個專案，執行 `/hooks` 並重新信任。如果只改了 hook 腳本本身，不需要重新信任。要確認 hook 有在執行，請 Codex 執行 `git branch -d friday-trust-probe`：guard 會回答 `BLOCKED:`。如果是 Git 回答沒有這個 branch，代表 hook 沒有在跑。
 4. 在這個專案開一個新的 agent session，讓它載入新的檔案。
 
 ### 3. 在機器上執行 Friday 之前
@@ -390,6 +453,9 @@ bash "$FRIDAY/bin/friday-lock" check "$CONSUMER"
 `in sync` 表示已經是最新的。其他狀態，例如 `behind` 或 `tag-moved`，以及各自該怎麼處理，見[查看 consumer 目前的狀態](./docs/updating-consumers.md#knowing-where-a-consumer-stands)。
 
 ## 每次 clone 之後
+
+隊友讀的是你的專案，不是這一頁，所以把這一行放進專案的 README：
+"After you clone, run `bash .agents/bin/setup.sh`: Git does not clone the hook setting."
 
 `core.hooksPath` 是 per-clone 設定，永遠不會被 clone 帶走。重新 clone 或 CI
 checkout，在有人再次設定之前都**不會執行任何 commit 期的 hook**。clone 之後，以及專案的

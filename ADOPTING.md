@@ -219,7 +219,7 @@ private repository. A project that already runs gitleaks gets a second scan.
 
 ### A real conflict
 
-A CONFLICT on one of the twenty-five managed-core files means your copy and
+A CONFLICT on one of the twenty-seven managed-core files means your copy and
 Friday's have diverged. Reconcile it file by file, in a reviewed commit, against
 the release you are taking:
 
@@ -312,7 +312,7 @@ file for it, `.github/rulesets/main.json` (with `--managed-only` you copy
 through a pull request, and one approving review from the code owner. It is a
 seed, so you may edit it, and the install never applies it: the owner does, with
 their own admin login, using the commands in
-[the safety boundary](payload/.agents/docs/git-guideline/safety-boundary.md#the-server-side-ruleset).
+[the enforcement reference](payload/.agents/docs/git-guideline/enforcement.md#the-server-side-ruleset).
 Before applying, add your required status checks and a `.github/CODEOWNERS`
 file, as that section says. The ruleset binds the agent only when the agent
 uses its own account without admin rights; an agent working through an admin
@@ -338,7 +338,7 @@ environment of the hook process; a token exported only in a shell profile is not
 visible to it, so keep the profile free of both variables as well. Merging or
 arming through `gh api` (`enablePullRequestAutoMerge`, `mergePullRequest`, a
 `pulls/<n>/merge` path) is refused in its plain spellings, not in every spelling
-([what still passes](payload/.agents/docs/git-guideline/safety-boundary.md#what-neither-layer-enforces));
+([what still passes](payload/.agents/docs/git-guideline/enforcement.md#what-neither-layer-enforces));
 the control that holds against the rest is the server-side ruleset, which needs the
 owner's approval of the last push. Use the plain form above. To opt
 out, put `off` in `.agents/auto-merge`, a seed the install creates saying `on`.
@@ -673,7 +673,7 @@ is not copied to consumers, so a fork may edit it.
 
 ## What adoption does not give you
 
-Read `payload/.agents/docs/git-guideline/safety-boundary.md` before relying on
+Read `payload/.agents/docs/git-guideline/enforcement.md` before relying on
 any of this. It lists what nothing enforces — `gh` and REST API routes, git
 plumbing, per-clone `core.hooksPath`, and more. These are guardrails against
 mistakes, not a security boundary.

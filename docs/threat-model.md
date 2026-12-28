@@ -36,7 +36,7 @@ may do: that is the
 | Server-side ruleset, where the consumer applied it | On the default branch, any agent whose account has no admin rights: no deletion, no force push, and no change without the owner's approval | An admin login. Other branches, tags and releases, which an account with write access can delete. A private repository on a free GitHub plan cannot have one |
 | `pre-push` | A push judged by its refs, however the command was spelled | Skipping the hook, a clone that never set it, and the refs a configured mirror push deletes |
 | `pre-commit`, `commit-msg` | The staged content and the message, a person's included | Skipping the hooks, a clone that never set them, `git commit-tree`, `cherry-pick`, commits made through the API, and a secret in a format the scan does not know |
-| Runtime guards | The ordinary spellings of what the safety boundary refuses or keeps for a person, and plain writes to a protected path | What [neither layer enforces](../payload/.agents/docs/git-guideline/safety-boundary.md#what-neither-layer-enforces). Codex and `agy` run the command on several hook failures, `agy` guards only `run_command`, and the protected-paths scan has [limits of its own](safety.md#the-protected-paths-guard) |
+| Runtime guards | The ordinary spellings of what the safety boundary refuses or keeps for a person, and plain writes to a protected path | What [neither layer enforces](../payload/.agents/docs/git-guideline/enforcement.md#what-neither-layer-enforces). Codex and `agy` run the command on several hook failures, `agy` guards only `run_command`, and the protected-paths scan has [limits of its own](safety.md#the-protected-paths-guard) |
 | Instructions | Nothing by themselves | A mistake |
 
 Only the ruleset is a hard boundary, and only for the default branch. The rest
@@ -45,10 +45,11 @@ lower the number of accidents.
 ## Which gap must be fixed
 
 This decides the severity of a gap found in review of a guard, a hook or the
-self-check. Read it, and the list of what neither layer enforces, **from the base
+self-check. Read it, and the list of what neither layer enforces (in
+[`enforcement.md`](../payload/.agents/docs/git-guideline/enforcement.md)), **from the base
 branch**, so that a pull request is not judged by its own changes to them. The
 severities are the ones the
-[auto-merge rule](../payload/.agents/docs/git-guideline/safety-boundary.md#arming-auto-merge)
+[auto-merge rule](../payload/.agents/docs/git-guideline/pull-requests.md#arming-auto-merge)
 counts: an open must-fix or should-fix keeps auto-merge off.
 
 An **ordinary spelling** is one an agent would write with no wish to hide

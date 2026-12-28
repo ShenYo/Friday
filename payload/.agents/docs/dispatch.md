@@ -169,7 +169,7 @@ never staged or committed.
   tests or writes mutants in its own worktree or throwaway copy (integrating
   nothing), and run pure inspection read-only. Pull-request review runs while
   the pull request stays a draft
-  ([`safety-boundary.md`](git-guideline/safety-boundary.md#draft-first-pull-requests)).
+  ([`pull-requests.md`](git-guideline/pull-requests.md#draft-first-pull-requests)).
 
 ## Commands
 

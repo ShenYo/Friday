@@ -178,7 +178,7 @@ managed 的 `secret-scan.yml` 會掃描整個 Git 歷史，所以一個舊的外
 
 ### 真衝突
 
-CONFLICT 出現在二十五個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
+CONFLICT 出現在二十七個 managed-core 檔案之一，代表你的副本與 Friday 的已經分歧。
 請逐檔對照你要採用的 release 調和，並放在一次經審查的 commit 裡：
 
 ```sh
@@ -253,7 +253,7 @@ ruleset，完整安裝會給你它的檔案
 `payload/.github/rulesets/main.json` 複製過來）：不可刪除、不可 force push、變更要經過
 pull request，並要 code owner 的一個 approving review。它是 seed，你可以修改；安裝不會套用它，
 由 owner 用自己的 admin 登入，照
-[safety boundary](payload/.agents/docs/git-guideline/safety-boundary.md#the-server-side-ruleset)
+[enforcement reference](payload/.agents/docs/git-guideline/enforcement.md#the-server-side-ruleset)
 裡的指令套用。套用前先照該節加上你的 required status checks 和 `.github/CODEOWNERS`。
 只有在 agent 用自己沒有 admin 權限的帳號時，ruleset 才約束得到它；agent 若透過 admin
 登入（例如 owner 自己的帳號）工作，ruleset 約束不到它。
@@ -272,7 +272,7 @@ private repository）永遠不符合，merge 仍由人決定。repository 必須
 因為 CODEOWNERS 那一行指的是 user。token 檢查看到的是 hook process 的環境；只在 shell profile
 中 export 的 token 看不到，所以 profile 也不要設定這兩個變數。透過 `gh api` merge 或開啟 auto-merge
 （`enablePullRequestAutoMerge`、`mergePullRequest`、`pulls/<n>/merge` 路徑）只擋下一般寫法，
-不是每種寫法都擋（[仍會通過的寫法](payload/.agents/docs/git-guideline/safety-boundary.md#what-neither-layer-enforces)）；
+不是每種寫法都擋（[仍會通過的寫法](payload/.agents/docs/git-guideline/enforcement.md#what-neither-layer-enforces)）；
 真正擋得住那些寫法的是 server 端的 ruleset，它要求 owner 核准最後一次 push。請用上面的
 標準寫法。要關閉就在 `.agents/auto-merge` 寫 `off`；安裝會建立這個 seed，內容為 `on`。檢查會從目標
 repository 的 base branch 讀這個檔案，而不是本機 checkout，所以變更要 merge 之後才生效。可以自己檢查某個
@@ -536,6 +536,6 @@ upstream；它不會被複製到 consumer，所以 fork 可以自行修改。
 ## 採用不會給你什麼
 
 在依賴以上任何東西之前，請讀
-`payload/.agents/docs/git-guideline/safety-boundary.md`。它列出了哪些事沒有
+`payload/.agents/docs/git-guideline/enforcement.md`。它列出了哪些事沒有
 任何東西在強制執行 —— `gh` 與 REST API 路徑、git plumbing、per-clone 的
 `core.hooksPath` 等等。這些是防手滑的護欄，不是安全邊界。

@@ -32,3 +32,9 @@ twenty-three
 二十三個 managed-core
 : 23 files
 ：23 個檔案
+# The managed core grew from twenty-five files to twenty-seven.
+twenty-five
+現為二十五檔
+二十五個 managed-core
+: 25 files
+：25 個檔案

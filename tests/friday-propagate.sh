@@ -40,7 +40,10 @@ n=$(( $(ls "$log" 2>/dev/null | wc -l) + 1 ))
 mkdir -p "$log"
 printf '%s\n' "$@" > "$log/$n.args"
 if [ "$n" = 1 ] && [ -n "${GH_SHIM_ONCE:-}" ]; then bash -c "$GH_SHIM_ONCE" >/dev/null 2>&1; fi
+if [ -n "${GH_SHIM_FAIL:-}" ]; then echo "gh: the stand-in refused" >&2; exit 1; fi
 echo "https://example.invalid/pull/$n"
+# Like gh 2.108: a hint on standard error beside an answer that succeeded.
+[ -z "${GH_SHIM_HINT:-}" ] || printf 'hint: to wait for this, use:\n    gh event listen\n' >&2
 EOF
 chmod +x "$shim/gh"
 
@@ -59,7 +62,7 @@ new_case() {
   gq -C "$kit" tag -a v1.0.0 -m "release v1.0.0"
   gq -C "$kit" push -q origin main refs/tags/v1.0.0
   export GH_SHIM_LOG="$case_dir/gh"
-  unset GH_SHIM_ONCE
+  unset GH_SHIM_ONCE GH_SHIM_HINT GH_SHIM_FAIL
 }
 # A consumer at the kit's current payload, committed, with a bare origin.
 new_consumer() {
@@ -1313,6 +1316,23 @@ check "ignored copy: refused, the reason said" refused_saying "$table (Git does 
 check "ignored copy: the copy is kept, nothing opened" \
   bash -c "[ -f '$c/$table' ] && ! grep -q 'new models' '$c/$table' && [ ! -e '$GH_SHIM_LOG/1.args' ]"
 
+
+# What gh says on standard error stays apart from its answer (#180).
+new_case; new_consumer c1; c="$case_dir/c1"
+bump "$(m1 1)" v2; release v1.1.0
+export GH_SHIM_HINT=1
+run "$c"
+check "gh hint: the pull request's URL is reported, not the hint" \
+  grep -qx '  opened https://example.invalid/pull/1' "$case_dir/run.log"
+PATH="$shim:$PATH" bash "$kit/bin/friday-propagate" --status "$c" > "$case_dir/run.log" 2>&1
+check "gh hint: the status table holds the pull request and no hint" \
+  bash -c "grep -q 'https://example.invalid/pull/2' '$case_dir/run.log' && ! grep -q -e 'hint:' -e 'gh event' '$case_dir/run.log'"
+new_case; new_consumer c1; c="$case_dir/c1"
+bump "$(m1 1)" v2; release v1.1.0
+export GH_SHIM_FAIL=1
+run "$c"
+check "gh failure: what gh said is shown" grep -q 'gh: the stand-in refused' "$case_dir/run.log"
+unset GH_SHIM_HINT GH_SHIM_FAIL
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

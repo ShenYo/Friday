@@ -707,6 +707,20 @@ for bypass_command in \
     || fail "guard allowed a command that disables the commit-time hooks: $bypass_command"
 done
 
+# `git clean` in its forms, and `gh repo edit`, stay refused.
+for refused_command in \
+  'git clean -fd' \
+  'git -C d clean -f' \
+  'git -c a=b clean' \
+  'git --git-dir=x clean' \
+  $'bash <<EOF\ngit clean -fd\nEOF' \
+  'gh repo edit o/r --visibility public'; do
+  run_guard "$(jq -cn --arg c "$refused_command" \
+    '{tool_name:"Bash", tool_input:{command:$c}}')"
+  [ "$guard_exit" -eq 2 ] \
+    || fail "guard allowed: $refused_command"
+done
+
 # A dangerous word inside a commit message is not the operation it names.
 # Both quote styles, because the rules key on the quote position.
 for message_command in \
@@ -717,7 +731,14 @@ for message_command in \
   'git commit -m "fix: drop the stale worktree remove note"' \
   'git commit -m "docs: soften the rm -r wording"' \
   'git log --grep=clean' \
-  'git add scripts/clean'; do
+  'git add scripts/clean' \
+  'git diff --check: clean' \
+  'git status: clean' \
+  'git log --oneline clean' \
+  "echo 'git diff --check: clean'" \
+  'git diff --check: passed' \
+  'gh repo view o/r' \
+  'gh repo list'; do
   run_guard "$(jq -cn --arg c "$message_command" \
     '{tool_name:"Bash", tool_input:{command:$c}}')"
   [ "$guard_exit" -eq 0 ] \
@@ -1292,6 +1313,11 @@ for allowed in \
   [ "$protected_exit" -eq 0 ] \
     || fail "protected-paths guard returned $protected_exit, expected 0, for: $allowed ($protected_output)"
 done
+protected_guard_run 'cd "$X" && printf x > notes.md'
+case "$protected_exit $protected_output" in
+  2*'write the path out and run it again'*) ;;
+  *) fail "protected-paths guard did not say how to go on after an unreadable cd ($protected_exit: $protected_output)" ;;
+esac
 # A blank command is refused, not scanned.
 protected_guard_run '   '
 [ "$protected_exit" -eq 2 ] \

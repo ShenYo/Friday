@@ -175,7 +175,6 @@ blocked_patterns=(
   # wherever it sits on the line.
   "git[[:space:]][^;|&]*push[^;|&]*(--force-with-lease|--force|-f)(=|[[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*reset[[:space:]]+--hard([[:space:];|&]|\$)"
-  "git[[:space:]]([^;|&]*[[:space:]])?clean([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*push[^;|&]*(--delete|-d)([=[:space:];|&]|\$)"
   "git[[:space:]]([^;|&]*[[:space:]])?push[[:space:]]([^;|&]*[[:space:]])?--mirror([[:space:];|&]|\$)"
   "git[[:space:]][^;|&]*push[[:space:]][^;|&]*[[:space:]]:[^[:space:];|&]+([[:space:];|&]|\$)"
@@ -218,6 +217,20 @@ if [[ $scan_command =~ gh ]]; then
   blocked_patterns+=("${gh_patterns[@]}")
 fi
 
+# `gh repo edit` changes repository settings, which are a person's to change. It
+# is not among the patterns above, so that it has its own message; it reads each
+# copy of the command that they read.
+repo_edit="(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+repo${gh_flags}[[:space:]]+edit([[:space:];|&]|\$)"
+check_repo_edit() {  # <text>
+  local status=0
+  grep -Eq "$repo_edit" < <(printf '%s\n' "$1") || status=$?
+  case $status in
+    0) block "'$command' is refused: 'gh repo edit' changes repository settings, and a person changes repository settings. Ask the user to run it directly." ;;
+    1) ;;
+    *) block "cannot search the command; refusing it." ;;
+  esac
+}
+
 rm_command_pattern="(^|[[:space:];|&'\"])([^[:space:];|&'\"]*/)?rm[[:space:]]+([^;|&]*)"
 
 if [[ "$scan_command" =~ $rm_command_pattern ]]; then
@@ -256,19 +269,55 @@ if [[ $scan_command =~ $auto_merge_words ]]; then
   block "'$command' is refused: auto-merge is armed only as 'gh pr merge <n> --auto --squash -R owner/repo', alone on the line."
 fi
 
-# `git log --grep clean` and `git log -- clean` only read, so the word is taken
-# out of the copy the patterns below search.
-log_read='(^|[;&|][[:space:]]*)(git([[:space:]]+(--no-pager|-C[[:space:]]+[^-[:space:];&|$()<>`][^[:space:];&|$()<>`]*))*[[:space:]]+log([[:space:]][^;&|$()<>`]*)?[[:space:]](--grep[[:space:]=]|--[[:space:]]))clean([[:space:];&|]|$)'
-if [[ $scan_command == *log*clean* ]]; then
-  scan_command=$(printf '%s\n' "$scan_command" | sed -E "s#$log_read#\\1\\2PATH\\7#g") \
-    || block "cannot read the command; refusing it."
-fi
-
 for pattern in "${blocked_patterns[@]}"; do
   if grep -Eq "$pattern" < <(printf '%s\n' "$scan_command"); then
     block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
   fi
 done
+
+if [[ $scan_command == *gh* ]]; then
+  check_repo_edit "$scan_command"
+fi
+
+# `git clean` is refused by its subcommand: the first word after git and its
+# global options. So `git diff --check: clean` passes. A copy of the command has
+# the name taken off each git whose subcommand is a plain word other than clean,
+# and other than config and for-each-repo, which can run a later word as a
+# subcommand. Whatever else stands there, such as a variable, a substitution, a
+# quoted word or an option that is not listed here, leaves the name in place,
+# and then `clean` as any later word of that command is refused.
+refuse_clean() {  # <the matched words>
+  local words=${1%%$'\n'*}
+  words=${words%"${words##*[![:space:];|&]}"}
+  block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary: the guard reads '$words' as git clean. If 'clean' is only an argument, write git's subcommand as a plain word, with no variable or unusual option before it; otherwise ask the user to run it directly."
+}
+if [[ $scan_command == *git*clean* ]]; then
+  clean_scan=$scan_command
+  # An alias given on the line, or a global option's value that may be several
+  # words, leaves the subcommand unknown: nothing is taken off then.
+  alias_given='(-c|--config-env)[[:space:]=]*["'"'"']?alias\.'
+  split_value='(-[cC]|--[a-z-]+)[[:space:]=]+"[^"]*(\$@|\[@\])'
+  if ! [[ $command =~ $alias_given || $command =~ $split_value ]]; then
+    value='[^][:space:];|&<>()$`*?{[\\]+'
+    options='([[:space:]]+((-[cC]|--(git-dir|work-tree|namespace|config-env|attr-source|super-prefix))[[:space:]]+'"$value"'|--(git-dir|work-tree|namespace|config-env|attr-source|super-prefix|exec-path)='"$value"'|-[pP]|--(paginate|no-pager|bare|no-replace-objects|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-optional-locks|no-lazy-fetch|no-advice|exec-path)))*[[:space:]]+'
+    before='(^|[^[:alnum:]_-])'
+    kept="s#${before}git(${options}(clean|config|for-each-repo)([^a-z0-9-]|\$))#\\1"$'\003'"\\2#g"
+    # Twice, since a match can hold the space before the next one.
+    clean_scan=$(printf '%s\n' "$scan_command" | sed -E \
+      -e "$kept" -e "$kept" \
+      -e "s#${before}git(${options}[a-z][a-z0-9-]*:?([[:space:];|&<>)]|\`([[:space:]:,.;)]|\$)|\$))#\\1GIT\\2#g" \
+      -e "s#"$'\003'"#git#g") \
+      || block "cannot read the command; refusing it."
+  fi
+  status=0
+  matched=$(grep -Eo "git[[:space:]]([^;|&]*[[:space:]])?clean([[:space:];|&]|\$)" \
+    < <(printf '%s\n' "$clean_scan")) || status=$?
+  case $status in
+    0) refuse_clean "$matched" ;;
+    1) ;;
+    *) block "cannot search the command; refusing it." ;;
+  esac
+fi
 
 # What Git can undo: deleting a local branch or tag, a worktree or a tracked
 # file without force, and changing a remote. These are judged last, after every
@@ -320,6 +369,7 @@ check_gh_rewritten() {  # <text>
         block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
       fi
     done
+    check_repo_edit "$copy_scan"
   done
 }
 if [[ $command =~ gh ]]; then
@@ -696,6 +746,13 @@ fi
 search_copy() {  # <text>
   local status=0
   grep -Eq "${split_args[@]}" < <(printf '%s\n' "$1") || status=$?
+  if [ "$status" -eq 0 ]; then
+    # Name the words when it is git clean.
+    local matched
+    if matched=$(grep -Eo "${git_global}clean${end}" < <(printf '%s\n' "$1")); then
+      refuse_clean "${matched#"${matched%%git*}"}"
+    fi
+  fi
   case $status in
     0) block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly." ;;
     1) ;;
@@ -703,9 +760,13 @@ search_copy() {  # <text>
   esac
 }
 search_copy "$split_copy"
+if [[ $split_copy == *gh* ]]; then check_repo_edit "$split_copy"; fi
 if [ "$plain_copy" != "$split_copy" ]; then
   search_copy "$plain_copy"
-  if [[ $plain_copy =~ gh ]]; then check_gh_raw "$plain_copy"; fi
+  if [[ $plain_copy =~ gh ]]; then
+    check_gh_raw "$plain_copy"
+    check_repo_edit "$plain_copy"
+  fi
 fi
 
 # More spellings of what the rules above refuse, each the rest of a git command

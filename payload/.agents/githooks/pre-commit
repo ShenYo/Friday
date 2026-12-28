@@ -267,7 +267,9 @@ for line in $names; do
     .env|.env.*|*/.env|*/.env.*|.envrc|*/.envrc|.netrc|*/.netrc|.npmrc|*/.npmrc\
     |*.pem|*.key|*.p12|*.pfx|*.crt|*.ovpn|*id_rsa|*id_ed25519|*.keystore|*.jks\
     |credentials|*/credentials|*service-account*.json|*secrets.y*ml)
-      refuse "staged file '$f' is the kind that normally holds credentials. Add it to .gitignore, or confirm it carries none and is meant to be tracked."
+      refuse "staged file '$f' is the kind that normally holds credentials. Unstage it (the file stays on disk), then add it to .gitignore:
+  git reset -q -- ':(top,literal)$f'
+If it holds none and belongs in the repository, give it a name this hook does not refuse, such as env.example."
       ;;
   esac
 done

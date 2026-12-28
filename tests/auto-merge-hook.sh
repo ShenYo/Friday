@@ -579,7 +579,7 @@ for command in \
   'git -C log clean' 'git clean -e log -- clean'; do
   refused "$command"
 done
-# `gh repo edit` changes repository settings, which are a person's to change.
+# These change repository settings, which are a person's to change.
 for command in \
   'gh repo edit o/r --visibility public' 'gh repo edit --visibility public o/r' 'gh repo edit' \
   'gh -R o/r repo edit --visibility private' 'gh repo -R o/r edit -d x' 'gh repo edit -R o/r --enable-wiki=false' \
@@ -589,49 +589,58 @@ for command in \
   '(gh repo edit o/r)' 'x=$(gh repo edit o/r)' 'cd a && gh repo edit o/r' 'echo y | gh repo edit o/r' \
   "bash -c 'gh repo edit o/r'" "sh -ec 'cd x && gh repo edit o/r'" $'bash <<EOF\ngh repo edit o/r\nEOF' \
   'ls | xargs gh repo edit' "git submodule foreach 'gh repo edit o/r'" "git config alias.x '!gh repo edit o/r'" \
-  'git branch -d x; gh repo edit o/r'; do
+  'git branch -d x; gh repo edit o/r' 'gh repo archive o/r --yes' 'gh repo unarchive o/r' 'gh repo rename x' \
+  'gh -R o/r repo rename x --yes' "bash -c 'gh repo archive o/r'"; do
   refused "$command"
   refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
   expect "says who changes settings: $command" 2 "a person changes repository settings" "$command"
 done
+expect "says how to write it as text" 2 "--body-file or -F" 'echo gh repo edit'
 for command in \
   'gh repo view o/r' 'gh repo view -R o/r --json visibility' 'gh repo list o --limit 5' 'gh repo clone o/r' \
-  'gh repo clone o/edit' 'gh repo view o/r --json edit' 'grep -rn "gh repo edit" docs' \
+  'gh repo clone o/edit' 'gh repo view o/r --json edit' 'gh repo list --archived' 'grep -rn "gh repo edit" docs' \
   'git commit -m "fix: refuse gh repo edit"' 'gh issue create --title "refuse gh repo edit" --body x'; do
   passed "$command"
 done
 
-# `clean` counts only as the subcommand.
+# Plain text after a git subcommand that only reads may say `clean`.
 for command in \
   'git diff --check: clean' 'git status: clean' 'git log --oneline clean' "echo 'git diff --check: clean'" \
-  'git diff --check: passed' '`git diff --check`: clean' '- `git status`: clean' 'git diff: clean; git status: clean' \
-  'git -C d status: clean' 'git -C "a b" diff --check: clean' 'git -c a=b diff: clean' 'git -c a="b c" log clean' \
-  'git --git-dir=x --work-tree y status: clean' '/usr/bin/git --no-pager diff --stat clean' \
-  'git add clean' 'git checkout clean' 'git switch clean' 'git stash push -- clean' \
+  'git diff --check: passed' '`git diff --check`: clean' '- `git status`: clean' '* `git diff`, clean' \
+  '- git diff: clean' 'git diff: clean; git status: clean' 'git diff: clean;git status: clean;git log: clean' \
+  'git -C d status: clean' 'git --no-pager -C ../d diff --stat clean' 'git show clean' 'ls && git status clean' \
   $'cat >body <<EOF\n- `git diff --check`: clean\nEOF' \
   $'gh pr create --title t --body "$(cat <<\'EOF\'\n- `git diff --check`: clean\nEOF\n)"'; do
   passed "$command"
 done
+# Everything else that names `clean` after git is refused.
 for command in \
-  'git clean -fd' 'git -C d clean -f' 'git -c a=b clean' 'git --git-dir=x clean' 'git --git-dir x clean -f' \
-  'git --work-tree=x clean' 'git --work-tree x clean' 'git --namespace=x clean' 'git --namespace x clean' \
-  'git --config-env a=B clean' 'git --config-env=a=B clean' 'git --attr-source x clean' 'git --exec-path=x clean' \
-  'git -p -C d --no-pager clean -f' 'git -C "a b" clean' 'git -c a="b c" clean' '/usr/bin/git clean' \
-  'git -Cd clean' 'git -ca=b clean' 'git --unknown clean' 'git --unknown v clean' 'git -x v clean -f' \
-  'git $F clean' 'git "$F" clean' 'git ${F} clean -f' 'git $(echo -n) clean' 'git `true` clean' \
-  'git -C $d clean' 'git -C $(pwd) clean' 'git -C d* clean' 'git -C a\ b clean' 'git -C "$@" log clean' \
-  'git "$sub" x clean' "git \$'x' clean" 'git x$y clean' 'git 2>/dev/null clean' 'git >log clean -f' \
-  'git "clean" -fd' 'git cl\ean' $'git \\\nclean -f' 'git config alias.x clean' 'git -C d config alias.x clean' \
-  'git for-each-repo --config=a.b clean -fd' 'git -c alias.x=log x clean' 'git config git clean -f' \
-  'git status git clean' 'sudo -u git git clean -fd' 'git status; git clean' 'git diff: clean; git clean -f' \
-  'git diff $(git clean -f)' 'git diff `git clean -f`' 'git submodule foreach git clean -fd' \
-  'git bisect run git clean' 'xargs git clean' 'ls | xargs -I{} git -C {} clean -f' \
-  "bash -c 'git -C d clean -f'" $'bash <<EOF\ngit -c a=b clean -f\nEOF' "sh -c 'git status: clean; git clean'"; do
+  'git clean -fd' 'git -C d clean -f' 'git -c a=b clean' 'git --git-dir=x clean' 'git add clean' \
+  'git help clean' 'git branch -D clean' 'git checkout clean' 'git stash push -- clean' 'git diff>x clean' \
+  '(git diff) clean' 'git diff $x clean' 'git log `x` clean' 'git log "x" clean' "git status 'x' clean" \
+  'git log \x clean' 'git -C $d log clean' 'git -C "d" log clean' 'git -c a=b log clean' $'git log\tclean' \
+  $'git log clean \\\n -n1' 'git diff x`: clean' 'git status git clean' \
+  'git difftool clean' 'git status; git clean' 'git diff: clean; git clean -f' 'git diff $(git clean -f)' \
+ 'git diff clean `git clean`' '`git diff clean `git clean``true`' 'git log clean $(x)' \
+  $'bash <<\'EOF\'\ngit diff clean `git clean`\nEOF' $'bash <<\'EOF\'\ngit status: clean $(git clean)\nEOF' \
+  'git x git log clean' 'git x \; git log clean' 'git x >| git log clean' $'git x \\\ngit log clean' \
+  'git submodule foreach $GIT clean -fd' 'git submodule foreach "$GIT" clean -fd' \
+  'git submodule foreach $(which git) clean -fd' 'git submodule foreach git\ clean -fd' \
+  'git bisect run $GIT clean -fd' 'git bisect run "$GIT" clean -fd' 'git rebase -x "$G" clean' \
+  'git rebase --exec git\ clean main' \
+  "git config alias.g '!git' && git g clean -fd" "git config --global Alias.g '!git'; git g clean" \
+  'git config al"ias".g "!git"; git g clean -fd' \
+  "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.g GIT_CONFIG_VALUE_0='!git' git g clean -fd" \
+  'git -c Alias.g="!git" g clean -fd' 'git --config-env=Alias.g=V g clean -fd' \
+  'git -C "${@}" log clean' 'git -C d/"$@" log clean' 'git -c a="$@" log clean' 'git --git-dir="$@" log clean' \
+  $'git -C a\rlog clean -fd' $'git -C a\x0blog clean -fd' $'git -C a\x0clog clean -fd' \
+  $'bash <<\'EOF\'\ngit -C "$(dirname "my old dir/x")" clean -fd\nEOF' \
+  $'bash <<\'EOF\'\ngit -C "$(cd "a b" && pwd)" clean -fd\nEOF'; do
   refused "$command"
   refused "$command" "$work/.codex/hooks/guard-collaborative-git.sh"
 done
 expect "names the matched words" 2 "the guard reads 'git -C d clean' as git clean" 'cd x && git -C d clean -fd'
-expect "names the words of a wrapped clean" 2 "the guard reads 'git clean' as git clean" '(git "clean" -fd)'
+expect "says how to write it as text" 2 "--body-file or -F" 'git help clean'
 
 # A mirror push deletes every remote ref the clone does not have.
 for command in \

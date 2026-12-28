@@ -268,7 +268,7 @@ for line in $names; do
     |*.pem|*.key|*.p12|*.pfx|*.crt|*.ovpn|*id_rsa|*id_ed25519|*.keystore|*.jks\
     |credentials|*/credentials|*service-account*.json|*secrets.y*ml)
       refuse "staged file '$f' is the kind that normally holds credentials. Unstage it (the file stays on disk), then add it to .gitignore:
-  git reset -q -- '$f'
+  git reset -q -- ':(top,literal)$f'
 If it holds none and belongs in the repository, give it a name this hook does not refuse, such as env.example."
       ;;
   esac

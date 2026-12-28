@@ -65,8 +65,10 @@ for state in unborn committed; do
   echo A=1 > .env
   git add -A
   echo A=2 > .env
-  expect "$state: a refused .env comes with the way to unstage it" 1 "git reset -q -- '.env'"
-  git reset -q -- '.env'
+  expect "$state: a refused .env comes with the way to unstage it" 1 "git reset -q -- ':(top,literal).env'"
+  # Run from a subfolder: the path is the repository's, not the reader's.
+  mkdir -p sub
+  (cd sub && git reset -q -- ':(top,literal).env')
   echo '.env' >> .gitignore
   git add -A
   expect "$state: after the advice the commit passes" 0 ""

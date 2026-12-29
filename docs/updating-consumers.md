@@ -167,6 +167,74 @@ reason. Exit status: `0` all in sync with no seed to offer, `3` something is not
 a seed to offer (its lock state can still read `in sync`), `2` a tool error or an
 unreadable row.
 
+### Merging the sync pull requests
+
+The person who reviews them can merge them all with one command and one
+confirmation, instead of opening each repository. Run it yourself, in your own
+terminal, with your own `gh` login; an agent does not run it. Read the pull
+requests first: typing the release tag is your approval of them. The terminal
+is not proof of a person: an agent with a pseudo-terminal could answer. The rule
+forbids it; nothing in the script stops it.
+
+```sh
+bin/friday-merge-syncs <consumer>...
+bin/friday-merge-syncs --tag vX.Y.Z <consumer>...
+```
+
+For each consumer it takes the open pull request into `main` from the
+repository's own branch that `friday-propagate` makes for that release
+(`chore/sync-managed-core-<tag>`, or `chore/friday-seeds-<tag>`), never a
+fork's, and checks its head commit. It tells `gh` the repository (`-R`) from
+the clone's `origin` URL, ssh (with or without a user) or https, resolving an ssh host alias with
+`ssh -G`; a consumer whose `origin` names no repository is refused. A pull
+request is `ready` only when every managed file is byte-identical to the
+release, mode included, the lock records that release and agrees, `main` has
+not changed a managed file or the lock since the branch was cut, it is not a
+draft, GitHub calls it mergeable, and it has checks that have all passed, ended
+neutral or been skipped. A cancelled run does not count beside a newer finished
+one with its workflow name and check name; an older failure stays a failure,
+since it may come from another event (`push` beside `pull_request`). Two
+workflows with a check of the same name stay two checks. A pull request with no
+checks is not ready.
+
+`--ignore-check <name>` (repeatable, before the paths) is for a check known to
+fail for a reason outside the pull request, such as an outside service that
+refuses the account that opened it, and named by the person who runs the
+command. It is not for a failing test.
+
+```sh
+bin/friday-merge-syncs --ignore-check '<check name>' <consumer>...
+```
+
+The name is matched exactly and whole against a check's name or a status
+context. A named check that failed or is still pending does not make the pull
+request not ready, and its row says `IGNORED checks:` with each one and its
+workflow. Every other rule stays; when the named checks are the only checks it
+is not ready, since nothing vouches for it, and beside an ignored check that did
+not pass another check must have succeeded (skipped or neutral is not enough). A named check that stops passing between the table and
+the merge refuses that merge. A name that matched no check is said, so that a
+typing mistake is seen. There is no default list, environment variable or file.
+
+Files changed beyond the managed files, the lock and the offered seeds are
+listed, with their diff, for you to read; they do not make it not ready. So is
+the lock when something other than the fields the sync writes (`friday.repo`,
+`commit`, `tag`, `synced`, `managed_core`, `seeds_offered`) changed in it.
+Control characters in what is shown, the bidirectional ones included, are
+replaced by `?`.
+
+It then prints a table and asks once. What you typed before the question is
+thrown away. Typing the release tag squash-merges the ready ones, each bound to
+the head commit that was checked, after its head and checks are read again;
+anything else merges nothing. Unless standard input and standard output are both
+a terminal it merges nothing, so do not pipe or redirect it; no flag or
+environment variable skips the question. A failed merge is named and the others
+go on. A change to a consumer's `main` between the check and the merge is not
+seen.
+
+Exit status: `0` every consumer named is merged or `in sync`; `3` at least one
+is not (not ready, no pull request, not confirmed, no terminal); `2` a tool
+error, an unreadable consumer or a failed merge, which wins over `3`.
+
 ### Checking and syncing from the consumer
 
 A consumer does not need the owner, or a Friday checkout, to learn whether it is

@@ -77,7 +77,9 @@ which the release pull request was prepared or approved.
    gh release view vX.Y.Z
    ```
 
-   Then carry it to the consumers: `bin/friday-propagate <consumer>...`.
+   Then carry it to the consumers: `bin/friday-propagate <consumer>...`. A
+   person merges the pull requests it opens, one by one or, after reading them,
+   with `bin/friday-merge-syncs <consumer>...`.
 
 **When the run fails**, read its log. It never moves, deletes or forces a tag,
 so after a passing fault run it again (`gh run rerun <run-id> --failed`): it

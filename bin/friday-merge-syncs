@@ -1,0 +1,562 @@
+#!/usr/bin/env bash
+# Merge the sync pull requests of one release: one command, one question.
+#
+#   bin/friday-merge-syncs [--tag vX.Y.Z] [--ignore-check <name>]... <consumer-path>...
+#
+# --ignore-check, for a check known to fail for a reason outside the pull
+# request: a check whose name (or status context) is exactly <name> does not
+# make it not ready when it failed or is pending, and the row says so. Every
+# other rule stays, and with no other check it is not ready. Before a merge, a
+# named check that has stopped passing since the table refuses it. A name that
+# matched no check anywhere is said. No default, variable or file sets it.
+#
+# A person runs this, in their own terminal, with their own `gh` login. It is
+# the person's review of the sync pull requests, so no agent runs it and
+# friday-propagate never calls it.
+#
+# The release is chosen and checked as friday-propagate does: the highest
+# annotated vMAJOR.MINOR.PATCH tag on origin, or the one named with --tag, on
+# Friday's main. For each consumer it finds the open pull request into main
+# from a branch of the same repository (never a fork's) named as
+# friday-propagate names it for that release: chore/sync-managed-core-<tag>,
+# or chore/friday-seeds-<tag> for a seeds-only one. gh is told the repository
+# with -R, read from the clone's origin URL (ssh or https; an ssh host alias is
+# resolved with `ssh -G`); a consumer whose origin names none is refused. It
+# fetches the head commit, without touching the working tree or a local branch,
+# and calls it ready only when all of this holds:
+#
+#   - every managed file of the release is there, byte for byte, mode included
+#   - the lock there records this release and agrees with those files
+#   - main has not changed a managed file or the lock in a way the head does
+#     not hold (a squash merge would keep main's version)
+#   - it is not a draft, GitHub calls it mergeable, and it has checks, every
+#     one finished and passed, neutral or skipped. A cancelled run does not count
+#     beside a newer one with its workflow name and check name. Beside an ignored
+#     check that did not pass, another check must have succeeded
+#
+# A file changed beyond the managed files, the lock and the offered seeds is not
+# an error (a consumer may add a new seed's line there): it is listed by name
+# and its diff is shown, for the person to read before answering. So is the lock
+# when something other than the fields the sync writes changed in it.
+#
+# Then one table and one question, on the terminal: typing the release tag
+# merges the ready ones; anything else merges nothing. Input typed before the
+# question is printed is thrown away. Without a terminal on standard input, on
+# standard output and at /dev/tty it merges nothing. No flag or environment
+# variable skips the question. A terminal is not proof of a person: an agent
+# with a pseudo-terminal could answer. The rule forbids it; nothing here stops
+# it. Each merge is a squash bound to the head commit that was checked, after
+# its checks are read once more. Never --admin, --auto or --delete-branch.
+#
+# A consumer with no such pull request is `in sync` when the lock on its
+# origin/main agrees with the files there and records this release, or one with
+# the same payload and managed-core list.
+#
+# The only write in a consumer's clone is `git fetch`.
+#
+# Exit status:
+#
+#   0   every consumer named is merged or in sync
+#   3   at least one is not (not ready, no pull request, not confirmed, no
+#       terminal): a state, not an error
+#   2   a tool error (bad arguments, the release tag is refused), a consumer
+#       that could not be read, or a merge that failed. Wins over 3.
+set -uo pipefail
+# A replace ref in a consumer must not stand in for the commit being checked,
+# and GH_REPO would point every consumer's gh at one repository.
+export GIT_NO_REPLACE_OBJECTS=1
+unset GH_REPO
+
+KIT_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+BRANCH_PREFIX=chore/sync-managed-core
+SEEDS_BRANCH_PREFIX=chore/friday-seeds
+CONSUMER_LOCK=.friday-lock.json
+tag=
+# Exactly vMAJOR.MINOR.PATCH: a pre-release or a malformed name is no release.
+RELEASE_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
+
+die() { echo "friday-merge-syncs: $*" >&2; exit 2; }
+note() { printf '  %s\n' "$*"; }
+# Text from a consumer or from GitHub, with control characters replaced, so
+# that none of it can rewrite what the terminal shows.
+# Replaced: the C0 controls and DEL, and in UTF-8 the C1 controls (U+0080 to
+# U+009F) and the bidirectional controls (U+061C, U+200E, U+200F, U+202A to
+# U+202E, U+2066 to U+2069). Other text, in any language, passes.
+plain() {
+  LC_ALL=C tr '\000-\010\013-\037\177' '[?*]' | LC_ALL=C sed \
+    -e $'s/\xc2[\x80-\x9f]/?/g' -e $'s/\xd8\x9c/?/g' \
+    -e $'s/\xe2\x80[\x8e\x8f\xaa-\xae]/?/g' -e $'s/\xe2\x81[\xa6-\xa9]/?/g'
+}
+one_line() { printf '%s' "$1" | tr '\t\n' '  ' | plain; }
+
+# gh_in <dir> <args>...: run gh there and print its standard output. When it
+# fails, print after a \001 what it said on standard error. gh also writes hints
+# there when it succeeds, and they must not end up in the answer.
+gh_in() {
+  local dir=$1 said
+  shift
+  { said=$(cd "$dir" && gh "$@" 2>&1 >&3 3>&- </dev/null); } 3>&1 && return 0
+  printf '\001%s' "$said"
+  return 1
+}
+# The first line of what a failed gh_in said.
+gh_said() { one_line "$(printf '%s\n' "${1##*$'\001'}" | sed -n '/./{p;q;}')"; }
+
+# HOST/OWNER/REPO of <url>, an ssh or https Git URL; fails for any other.
+repo_of_url() {
+  local url=$1 host path real
+  case "$url" in
+    https://*|ssh://*) path=${url#*://}; host=${path%%/*}; path=${path#*/}; host=${host##*@} ;;
+    *://*) return 1 ;;
+    # The scp form, with or without a user. A slash before the colon is a path,
+    # which the host pattern below refuses.
+    *:*) host=${url%%:*}; host=${host##*@}; path=${url#*:}; [[ ${url%%:*} != */* ]] || return 1 ;;
+    *) return 1 ;;
+  esac
+  case "$url" in ssh://*) host=${host%%:*} ;; esac
+  path=${path%/}; path=${path%.git}
+  [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]+)?$ ]] || return 1
+  [[ $path =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || return 1
+  case "$url" in
+    https://*) ;;
+    *) # An alias from the ssh configuration is not a host gh knows.
+      real=$(ssh -G "$host" 2>/dev/null | sed -n 's/^hostname //p')
+      host=${real:-$host} ;;
+  esac
+  [ "$host" != ssh.github.com ] || host=github.com
+  printf '%s/%s\n' "$host" "$path"
+}
+# The repository of <target>'s origin, from the URL as written, else as Git
+# expands it (a shorthand set up with url.*.insteadOf).
+repo_of() { # <target>
+  local raw expanded
+  raw=$(git -C "$1" config --get-all remote.origin.url 2>/dev/null | sed -n 1p)
+  expanded=$(git -C "$1" remote get-url origin 2>/dev/null)
+  case "$raw" in
+    *://*|*@*) repo_of_url "$raw" || repo_of_url "$expanded" ;;
+    # `gh:owner/repo` may be such a shorthand or a host: expanded comes first.
+    *) repo_of_url "$expanded" || repo_of_url "$raw" ;;
+  esac
+}
+
+usage="usage: friday-merge-syncs [--tag vX.Y.Z] [--ignore-check <name>]... <consumer-path>..."
+ignored=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tag) [ $# -ge 2 ] && [ -n "$2" ] || die "$usage"; tag=$2; shift 2 ;;
+    --ignore-check) [ $# -ge 2 ] && [ -n "$2" ] || die "$usage"; ignored+=("$2"); shift 2 ;;
+    -*) die "$usage" ;;
+    *) break ;;
+  esac
+done
+[ $# -ge 1 ] || die "$usage"
+command -v gh >/dev/null || die "'gh' is required to merge pull requests."
+command -v jq >/dev/null || die "'jq' is required."
+# The names to ignore as JSON, and which of them matched a check somewhere.
+ignore_json='[]'
+matched=()
+for name in ${ignored+"${ignored[@]}"}; do
+  ignore_json=$(printf '%s' "$ignore_json" | jq -c --arg n "$name" '. + [$n]') || die "cannot read --ignore-check $name"
+  matched+=(false)
+done
+
+# --- the release, chosen and checked as friday-propagate does ----------------
+[ "$(git -C "$KIT_ROOT" symbolic-ref --short -q HEAD)" = main ] \
+  || die "run from Friday's main: the release checked against must be on the main checked out here."
+origin_refs=
+if [ -z "$tag" ]; then
+  origin_refs=$(git -C "$KIT_ROOT" ls-remote --tags origin 2>&1) \
+    || die "cannot read origin of $KIT_ROOT, so its releases cannot be listed: $origin_refs. Nothing was merged."
+  tag=$(printf '%s\n' "$origin_refs" \
+    | awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ { sub("refs/tags/", "", $2); print $2 }' \
+    | sort -t. -k1.2,1n -k2,2n -k3,3n | sed -n '$p')
+  [ -n "$tag" ] || die "origin of $KIT_ROOT has no release tag (vMAJOR.MINOR.PATCH). Nothing was merged."
+fi
+[[ $tag =~ $RELEASE_RE ]] || die "not a release tag (vMAJOR.MINOR.PATCH): $tag"
+local_tag_obj=$(git -C "$KIT_ROOT" rev-parse --verify -q "refs/tags/$tag") \
+  || die "no such release tag: $tag (if it is on origin, fetch the tags: git -C $KIT_ROOT fetch --tags)"
+tree=$(git -C "$KIT_ROOT" rev-parse --verify -q "$local_tag_obj^{commit}") \
+  || die "no such release tag: $tag (if it is on origin, fetch the tags: git -C $KIT_ROOT fetch --tags)"
+git -C "$KIT_ROOT" merge-base --is-ancestor "$tree" refs/heads/main 2>/dev/null \
+  || die "$tag is not on Friday's main (its commit is not an ancestor of main). Nothing was merged."
+[ "$(git -C "$KIT_ROOT" cat-file -t "$local_tag_obj" 2>/dev/null)" = tag ] \
+  || die "$tag is not an annotated tag. Nothing was merged."
+[ -n "$origin_refs" ] || origin_refs=$(git -C "$KIT_ROOT" ls-remote --tags origin 2>/dev/null)
+origin_tag_obj=$(printf '%s\n' "$origin_refs" | awk -v r="refs/tags/$tag" '$2 == r { print $1 }')
+[ -n "$origin_tag_obj" ] || die "$tag is not on origin (push it, or origin cannot be read). Nothing was merged."
+[ "$origin_tag_obj" = "$local_tag_obj" ] \
+  || die "origin's $tag points at a different tag object than this checkout's. Nothing was merged."
+payload_commit=$(git -C "$KIT_ROOT" log -1 --format=%H "$tree" -- payload/ 2>/dev/null)
+[ -n "$payload_commit" ] || die "cannot read Friday's payload history"
+
+# friday-lock, the managed-core list and the files all come from the release.
+export FRIDAY_TREE=$tree FRIDAY_RELEASE=$tag FRIDAY_KIT_ROOT=$KIT_ROOT
+work=$(mktemp -d "${TMPDIR:-/tmp}/friday-merge-syncs.XXXXXX") || die "cannot create a temporary directory"
+work=$(cd "$work" && pwd -P) || die "cannot resolve the temporary directory"
+trap 'rm -rf "${work:?}"' EXIT
+LOCK="$work/friday-lock"
+git -C "$KIT_ROOT" show "$tree:bin/friday-lock" > "$LOCK" || die "no bin/friday-lock at $tree"
+
+managed=()
+seeds=()
+while IFS= read -r line || [ -n "$line" ]; do
+  line=${line%%#*}
+  line=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+  case "$line" in
+    '') ;;
+    '!'*) seeds+=("${line#!}") ;;
+    *) managed+=("$line") ;;
+  esac
+done < <(git -C "$KIT_ROOT" show "$tree:bin/managed-core.txt")
+[ ${#managed[@]} -gt 0 ] || die "no managed-core entries in $tag"
+
+# "<mode> <object>" of <path> at <commit> of <repository>; nothing when absent.
+entry() { git -C "$1" ls-tree "$2" -- "$3" 2>/dev/null | awk '{ print $1 " " $3 }'; }
+
+# Why <commit> of <target> does not hold the release: the managed files byte for
+# byte with their modes, and a lock that agrees with them. Nothing when it does.
+holds_release() { # <target> <commit>
+  local target=$1 commit=$2 rel want have state bad=""
+  for rel in "${managed[@]}"; do
+    want=$(entry "$KIT_ROOT" "$tree" "payload/$rel")
+    have=$(entry "$target" "$commit" "$rel")
+    [ -n "$want" ] || { echo "the release holds no $rel"; return; }
+    if [ -z "$have" ]; then bad="$bad $rel (missing)"
+    elif [ "$have" != "$want" ]; then bad="$bad $rel (differs)"
+    fi
+  done
+  [ -z "$bad" ] || { echo "managed files are not the release's:$bad"; return; }
+  case "$(entry "$target" "$commit" "$CONSUMER_LOCK")" in
+    '100644 '*) ;;
+    *) echo "no $CONSUMER_LOCK, or it is not a regular file"; return ;;
+  esac
+  local scratch
+  scratch=$(mktemp -d "$work/lock.XXXXXX") || die "cannot create a temporary directory"
+  git -C "$target" cat-file blob "$commit:$CONSUMER_LOCK" > "$scratch/$CONSUMER_LOCK"
+  for rel in "${managed[@]}"; do
+    mkdir -p "$scratch/$(dirname "$rel")"
+    git -C "$target" cat-file blob "$commit:$rel" > "$scratch/$rel"
+  done
+  state=$(bash "$LOCK" check "$scratch" 2>&1 | sed -n 's/^status: //p')
+  [ "$state" = "in sync" ] || echo "the lock does not agree with the files (friday-lock: ${state:-no status})"
+}
+
+# .friday.<field> of the lock at <commit> of <target>; nothing when unreadable.
+lock_field() { # <target> <commit> <field>
+  git -C "$1" cat-file blob "$2:$CONSUMER_LOCK" 2>/dev/null | jq -r --arg f "$3" '.friday[$f]? | strings' 2>/dev/null
+}
+
+# What the lock at <commit> of <target> holds besides the fields a sync writes.
+lock_rest() { # <target> <commit>
+  git -C "$1" cat-file blob "$2:$CONSUMER_LOCK" 2>/dev/null \
+    | jq -cS 'del(.friday.repo, .friday.commit, .friday.tag, .friday.synced, .managed_core, .seeds_offered)' 2>/dev/null
+}
+
+# The tag a lock records names the same payload and managed-core list.
+same_release() { # <tag>
+  local p
+  [ "$1" = "$tag" ] && return 0
+  [[ $1 =~ $RELEASE_RE ]] || return 1
+  for p in payload bin/managed-core.txt; do
+    [ "$(git -C "$KIT_ROOT" rev-parse -q --verify "refs/tags/$1^{commit}:$p" 2>/dev/null)" \
+      = "$(git -C "$KIT_ROOT" rev-parse -q --verify "$tree:$p")" ] || return 1
+  done
+}
+
+# What gate and the ignored checks share: `checks` is the list that counts, and
+# `ignored` says whether --ignore-check names one of them, exactly and whole.
+CHECK_DEFS='
+    def name: .name // .context // "unnamed";
+    def ignored: (.name // .context) as $n | any($ignore[]; . == $n);
+    def pending: if .__typename == "StatusContext" then (.state == "PENDING" or .state == "EXPECTED")
+                 else .status != "COMPLETED" end;
+    def passed: if .__typename == "StatusContext" then .state == "SUCCESS"
+                else (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED") end;
+    def when: .startedAt // "" | if startswith("0001-") then "" else . end;
+    # Only a cancelled run is superseded, by a newer finished one of its workflow
+    # and check name; an older failure may be another event and stays. A run with
+    # no start time or no workflow name always counts.
+    def superseded($all):
+      . as $r | (.workflowName // "") != "" and .conclusion == "CANCELLED" and when != ""
+      and any($all[]; (.workflowName // "") == $r.workflowName and .name == $r.name
+                      and (pending | not) and when > ($r | when));
+    def checks: (.statusCheckRollup // []) as $all | [$all[] | select(superseded($all) | not)];
+'
+
+# The ignored checks of <json> that did not pass, as a JSON array of
+# [workflow, name, outcome].
+ignored_failing() { # <json>
+  printf '%s' "$1" | jq -c --argjson ignore "$ignore_json" "$CHECK_DEFS"'
+    [checks[] | select(ignored and (pending or (passed | not)))
+     | [.workflowName // "", name,
+        (if pending then "pending" else (.conclusion // .state // "unknown" | ascii_downcase) end)]]'
+}
+# Whether <now> holds an ignored check that was not failing in <was>.
+ignored_grew() { # <was> <now>
+  [ "$(jq -n --argjson was "$1" --argjson now "$2" \
+    '[$now[] | .[0:2]] as $n | [$was[] | .[0:2]] as $w
+     | any($n[]; . as $k | ([$n[] | select(. == $k)] | length) > ([$w[] | select(. == $k)] | length))')" != false ]
+}
+
+# Why the pull request described by <json> cannot be merged as it stands, apart
+# from what its files hold. Nothing when it can.
+gate() { # <json> <branch>
+  one_line "$(printf '%s' "$1" | jq -r --arg branch "$2" --argjson ignore "$ignore_json" "$CHECK_DEFS"'
+    checks as $c |
+    if .state != "OPEN" then "no longer open (\(.state))"
+    elif .baseRefName != "main" then "its base is \(.baseRefName), not main"
+    elif .headRefName != $branch or .isCrossRepository != false then "its head is not this repository'\''s \($branch)"
+    elif .isDraft != false then "it is a draft"
+    elif ($c | length) == 0 then "no checks at all"
+    elif all($c[]; ignored) then "every check is an ignored one: nothing vouches for it"
+    elif any($c[] | select(ignored | not); pending)
+    then "checks still pending: \([$c[] | select((ignored | not) and pending) | name] | join(", "))"
+    elif any($c[] | select(ignored | not); passed | not)
+    then "checks did not pass: \([$c[] | select((ignored | not) and (passed | not)) | name] | join(", "))"
+    elif any($c[]; ignored and (pending or (passed | not)))
+         and (any($c[]; (ignored | not) and (.conclusion // .state) == "SUCCESS") | not)
+    then "no other check succeeded beside the ignored one: nothing vouches for it"
+    elif .mergeable == "CONFLICTING" then "it conflicts with main"
+    elif .mergeable != "MERGEABLE" then "GitHub has not said it is mergeable; run again"
+    else empty end' 2>&1)"
+}
+
+# `gh pr view` of <number>, asked again while GitHub is still working out
+# whether it can be merged.
+view_pr() { # <target> <number> <repository>
+  local i json
+  for i in 1 2 3; do
+    json=$(gh_in "$1" pr view "$2" -R "$3" --json \
+      number,url,state,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,mergeable,statusCheckRollup) \
+      || { printf '%s' "$json"; return 1; }
+    [ "$(printf '%s' "$json" | jq -r .mergeable 2>/dev/null)" = UNKNOWN ] && [ "$i" != 3 ] || break
+    sleep 2
+  done
+  printf '%s' "$json"
+}
+
+# One row per consumer; the arrays run in step, for the ones ready to merge.
+rows=$(printf 'CONSUMER\tPULL REQUEST\tHEAD\tRESULT')
+add_row() { rows=$(printf '%s\n%s\t%s\t%s\t%s' "$rows" "$(one_line "$1")" "$(one_line "$2")" "$3" "$(one_line "$4")"); }
+ready_target=(); ready_name=(); ready_num=(); ready_oid=(); ready_branch=(); ready_url=(); ready_repo=(); ready_ignored=()
+waiting=0; errors=0; in_sync=0; merged=0
+seen=$'\n'
+
+# Looks at one consumer, adds its row, and records it when it is ready.
+judge() { # <path as given>
+  local target name om list matches others json num url oid branch why base rel m b h f absent offered lock_tag repo skipped i
+  if ! target=$(cd "$1" 2>/dev/null && pwd -P) || ! git -C "$target" rev-parse --git-dir >/dev/null 2>&1; then
+    add_row "$(basename "$1")" - - "unreadable: not a git repository: $1"; errors=$((errors + 1)); return
+  fi
+  case "$seen" in *$'\n'"$target"$'\n'*) return ;; esac
+  seen="$seen$target"$'\n'
+  name=$(basename "$target")
+  if ! why=$(git -C "$target" fetch -q --no-tags --no-recurse-submodules --refmap= origin +refs/heads/main:refs/remotes/origin/main 2>&1) \
+     || ! om=$(git -C "$target" rev-parse --verify -q "refs/remotes/origin/main^{commit}"); then
+    add_row "$name" - - "unreadable: cannot fetch origin main: $(printf '%s\n' "$why" | sed -n '/./{p;q;}')"
+    errors=$((errors + 1)); return
+  fi
+  repo=$(repo_of "$target") || {
+    add_row "$name" - - "unreadable: origin's URL names no repository (ssh or https, host/owner/repo)"
+    errors=$((errors + 1)); return
+  }
+  list=$(gh_in "$target" pr list -R "$repo" --state open --base main --limit 200 --json number,url,headRefName,isCrossRepository) || {
+    add_row "$name" - - "unreadable: gh failed: $(gh_said "$list")"; errors=$((errors + 1)); return
+  }
+  matches=$(printf '%s' "$list" | jq -r --arg a "$BRANCH_PREFIX-$tag" --arg b "$SEEDS_BRANCH_PREFIX-$tag" \
+    '.[] | select(.isCrossRepository == false and (.headRefName == $a or .headRefName == $b)) | "\(.number) \(.headRefName) \(.url)"') || {
+    add_row "$name" - - "unreadable: gh gave no list of pull requests"; errors=$((errors + 1)); return
+  }
+
+  if [ -z "$matches" ]; then
+    why=$(holds_release "$target" "$om")
+    lock_tag=$(lock_field "$target" "$om" tag)
+    if [ -z "$why" ] && same_release "$lock_tag"; then
+      why="in sync"
+      [ "$lock_tag" = "$tag" ] || why="in sync (the lock records $lock_tag, which ships the same payload)"
+      add_row "$name" - - "$why"; in_sync=$((in_sync + 1)); return
+    fi
+    others=$(printf '%s' "$list" | jq -r --arg a "$BRANCH_PREFIX-" --arg b "$SEEDS_BRANCH_PREFIX-" \
+      '[.[] | select(.isCrossRepository == false and (.headRefName | startswith($a) or startswith($b))) | .url] | join(", ")')
+    add_row "$name" - - "no open sync pull request for $tag; the lock on main records ${lock_tag:-no release}${others:+; open for another release: $others}"
+    waiting=$((waiting + 1)); return
+  fi
+  if [ "$(printf '%s\n' "$matches" | wc -l)" -ne 1 ]; then
+    add_row "$name" "$(printf '%s\n' "$matches" | awk '{ print $3 }' | paste -sd' ' -)" - "not ready: more than one open sync pull request for $tag; close all but one"
+    waiting=$((waiting + 1)); return
+  fi
+  read -r num branch url <<< "$matches"
+
+  json=$(view_pr "$target" "$num" "$repo") || {
+    add_row "$name" "$url" - "unreadable: gh failed: $(gh_said "$json")"; errors=$((errors + 1)); return
+  }
+  oid=$(printf '%s' "$json" | jq -r '.headRefOid // empty' 2>/dev/null)
+  [[ $oid =~ ^[0-9a-f]{40}$ ]] || {
+    add_row "$name" "$url" - "unreadable: gh gave no head commit"; errors=$((errors + 1)); return
+  }
+  for ((i = 0; i < ${#matched[@]}; i++)); do
+    ! printf '%s' "$json" | jq -e --arg n "${ignored[$i]}" 'any(.statusCheckRollup[]?; (.name // .context) == $n)' >/dev/null \
+      || matched[$i]=true
+  done
+  why=$(git -C "$target" fetch -q --no-tags --no-recurse-submodules --refmap= origin "refs/heads/$branch" 2>&1) || {
+    add_row "$name" "$url" "${oid:0:12}" "unreadable: cannot fetch $branch: $(printf '%s\n' "$why" | sed -n '/./{p;q;}')"
+    errors=$((errors + 1)); return
+  }
+  if ! git -C "$target" cat-file -e "$oid^{commit}" 2>/dev/null; then
+    add_row "$name" "$url" "${oid:0:12}" "not ready: its head moved during the run; run again"; waiting=$((waiting + 1)); return
+  fi
+  base=$(git -C "$target" merge-base "$om" "$oid") || {
+    add_row "$name" "$url" "${oid:0:12}" "not ready: no common history with main"; waiting=$((waiting + 1)); return
+  }
+
+  why=$(holds_release "$target" "$oid")
+  lock_tag=$(lock_field "$target" "$oid" tag)
+  # A file finding comes first; then what the lock names, which says more than
+  # friday-lock's own word for a lock that names another release.
+  case "$why" in
+    ''|'the lock does not agree'*)
+      if [ "$lock_tag" != "$tag" ]; then
+        why="the lock records ${lock_tag:-no release}, not $tag"
+      elif [ -z "$why" ] && [ "$(lock_field "$target" "$oid" commit)" != "$payload_commit" ]; then
+        why="the lock records another payload commit than $tag's"
+      fi ;;
+  esac
+  if [ -z "$why" ]; then
+    for rel in "${managed[@]}" "$CONSUMER_LOCK"; do
+      m=$(entry "$target" "$om" "$rel"); b=$(entry "$target" "$base" "$rel"); h=$(entry "$target" "$oid" "$rel")
+      [ "$m" = "$b" ] || [ "$m" = "$h" ] || { why="main changed $rel since the branch was cut"; break; }
+    done
+  fi
+  [ -n "$why" ] || why=$(gate "$json" "$branch")
+
+  # What else the pull request changes. A seed it adds is expected only when
+  # main lacks it, main's lock has not offered it, and it is the release's copy.
+  offered=$(git -C "$target" cat-file blob "$om:$CONSUMER_LOCK" 2>/dev/null \
+    | jq -r '.seeds_offered? | arrays | .[] | strings' 2>/dev/null)
+  local extra=()
+  while IFS= read -r -d '' f; do
+    if [ "$f" = "$CONSUMER_LOCK" ]; then
+      [ "$(lock_rest "$target" "$base")" = "$(lock_rest "$target" "$oid")" ] || extra+=("$f")
+      continue
+    fi
+    for rel in "${managed[@]}"; do [ "$rel" != "$f" ] || continue 2; done
+    absent=true
+    [ -z "$(entry "$target" "$om" "$f")$(entry "$target" "$base" "$f")" ] || absent=false
+    case $'\n'"$offered"$'\n' in *$'\n'"$f"$'\n'*) absent=false ;; esac
+    if $absent; then
+      for rel in ${seeds+"${seeds[@]}"}; do
+        [ "$rel" = "$f" ] || continue
+        [ "$(entry "$target" "$oid" "$f")" != "$(entry "$KIT_ROOT" "$tree" "payload/$f")" ] || continue 2
+      done
+    fi
+    extra+=("$f")
+  done < <(git -C "$target" diff --no-renames --ignore-submodules=none --name-only -z "$base" "$oid")
+  if [ ${#extra[@]} -gt 0 ]; then
+    echo ""
+    echo "LOOK CAREFULLY: $(one_line "$name") changes ${#extra[@]} file(s) beyond the sync, $(one_line "$url")"
+    for f in "${extra[@]}"; do note "$(one_line "$f")"; done
+    git -C "$target" --literal-pathspecs diff --no-renames --ignore-submodules=none --no-color --no-ext-diff --no-textconv --text \
+      "$base" "$oid" -- "${extra[@]}" | plain
+  fi
+
+  if [ -n "$why" ]; then
+    add_row "$name" "$url" "${oid:0:12}" "not ready: $why"; waiting=$((waiting + 1)); return
+  fi
+  why=ready
+  skipped=$(ignored_failing "$json") || {
+    add_row "$name" "$url" "${oid:0:12}" "unreadable: cannot read its checks"; errors=$((errors + 1)); return
+  }
+  [ "$skipped" = '[]' ] \
+    || why="$why; IGNORED checks: $(printf '%s' "$skipped" | jq -r '[.[] | "\(if .[0] == "" then "" else .[0] + " / " end)\(.[1]) (\(.[2]))"] | join(", ")')"
+  [ ${#extra[@]} -eq 0 ] || why="$why; LOOK: ${#extra[@]} file(s) beyond the sync, shown above"
+  add_row "$name" "$url" "${oid:0:12}" "$why"
+  ready_target+=("$target"); ready_name+=("$name"); ready_num+=("$num")
+  ready_oid+=("$oid"); ready_branch+=("$branch"); ready_url+=("$url"); ready_repo+=("$repo"); ready_ignored+=("$skipped")
+}
+
+for path in "$@"; do judge "$path"; done
+
+echo ""
+echo "release $tag"
+printf '%s\n' "$rows" | awk -F'\t' '
+  { for (i = 1; i <= NF; i++) { c[NR, i] = $i; if (length($i) > w[i]) w[i] = length($i) } n = NR; f = NF }
+  END { for (r = 1; r <= n; r++) { line = ""; for (i = 1; i <= f; i++) line = line (i < f ? sprintf("%-" w[i] "s  ", c[r, i]) : c[r, i]); print line } }'
+echo ""
+for ((i = 0; i < ${#matched[@]}; i++)); do
+  ${matched[$i]} || echo "--ignore-check $(one_line "${ignored[$i]}"): matched no check of any pull request looked at"
+done
+
+# --- the one question --------------------------------------------------------
+# Throw away what was typed on the terminal (fd 3) before now, a line not yet
+# ended included, so that nothing typed ahead of the question answers it. bash
+# 3.2 cannot poll, so the terminal is read without line editing until a tenth
+# of a second brings nothing. Fails when that cannot be done.
+saved_tty=
+restore_tty() {
+  [ -z "$saved_tty" ] || stty "$saved_tty" <&3 2>/dev/null || return 1
+  saved_tty=
+}
+discard_typed() {
+  local i n
+  saved_tty=$(stty -g <&3 2>/dev/null) || return 1
+  # An interrupted run leaves the terminal as it was.
+  trap 'restore_tty; exit 130' HUP INT TERM
+  stty -icanon min 0 time 1 <&3 2>/dev/null || return 1
+  for ((i = 0; i < 1000; i++)); do
+    n=$(dd bs=1024 count=1 <&3 2>/dev/null | wc -c)
+    [ "$n" -gt 0 ] || break
+  done
+  restore_tty || return 1
+  trap - HUP INT TERM
+  # Input that never paused was not all thrown away.
+  [ "$i" -lt 1000 ]
+}
+ready=${#ready_target[@]}
+confirmed=false
+if [ "$ready" -gt 0 ]; then
+  if [ ! -t 0 ] || [ ! -t 1 ] || ! { exec 3<>/dev/tty; } 2>/dev/null; then
+    echo "Nothing was merged: the question needs a terminal. Run this yourself, in your own terminal."
+  elif ! discard_typed; then
+    restore_tty
+    echo "Nothing was merged: what was typed before the question could not be thrown away."
+  else
+    printf 'Type %s to merge the %d ready pull request(s); anything else merges nothing: ' "$tag" "$ready" >&3
+    answer=
+    IFS= read -r answer <&3 || answer=
+    exec 3>&-
+    if [ "$answer" = "$tag" ]; then confirmed=true
+    else echo "Nothing was merged: the answer was not $tag."
+    fi
+  fi
+fi
+$confirmed || waiting=$((waiting + ready))
+
+# --- merge -------------------------------------------------------------------
+failed() { echo "FAILED $(one_line "$1"): $2"; errors=$((errors + 1)); }
+i=0
+while $confirmed && [ "$i" -lt "$ready" ]; do
+  target=${ready_target[$i]} name=${ready_name[$i]} num=${ready_num[$i]}
+  oid=${ready_oid[$i]} branch=${ready_branch[$i]} url=${ready_url[$i]} repo=${ready_repo[$i]}
+  i=$((i + 1))
+  # Time has passed since the table: the head, the base and the checks again.
+  json=$(view_pr "$target" "$num" "$repo") || { failed "$name" "not merged: gh failed: $(gh_said "$json")"; continue; }
+  now=$(printf '%s' "$json" | jq -r '.headRefOid // empty' 2>/dev/null)
+  [ "$now" = "$oid" ] || { failed "$name" "not merged: its head moved after it was checked; run again"; continue; }
+  why=$(gate "$json" "$branch")
+  [ -z "$why" ] || { failed "$name" "not merged: $why"; continue; }
+  skipped=$(ignored_failing "$json") && ! ignored_grew "${ready_ignored[$((i - 1))]}" "$skipped" \
+    || { failed "$name" "not merged: an ignored check changed since the table; run again"; continue; }
+  if ! out=$(gh_in "$target" pr merge "$num" -R "$repo" --squash --match-head-commit "$oid"); then
+    failed "$name" "not merged: gh failed: $(gh_said "$out")"; continue
+  fi
+  state=$(gh_in "$target" pr view "$num" -R "$repo" --json state) \
+    && state=$(printf '%s' "$state" | jq -r .state 2>/dev/null) || state=unknown
+  [ "$state" = MERGED ] || { failed "$name" "gh accepted the merge but the pull request reads '$(one_line "${state##*$'\001'}")'; look at $(one_line "$url")"; continue; }
+  echo "merged $(one_line "$name") $(one_line "$url")"
+  merged=$((merged + 1))
+done
+
+echo "merged=$merged in-sync=$in_sync not-merged=$waiting errors=$errors"
+[ "$errors" -eq 0 ] || exit 2
+[ "$waiting" -eq 0 ] || exit 3
+exit 0

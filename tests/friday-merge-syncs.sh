@@ -256,6 +256,12 @@ over "{\"statusCheckRollup\":[$(wf ci tests COMPLETED SUCCESS $t1),$(wf ci tests
 refused "rerun not started" "checks still pending: tests"
 over "{\"statusCheckRollup\":[$(wf '' tests COMPLETED FAILURE $t1),$(wf '' tests COMPLETED SUCCESS $t2)]}"
 refused "no workflow name" "checks did not pass: tests"
+over "{\"statusCheckRollup\":[$(wf ci tests COMPLETED FAILURE $t1),$(wf ci tests COMPLETED SUCCESS $t2)]}"
+refused "older failure, newer success" "checks did not pass: tests"
+over "{\"statusCheckRollup\":[$(wf ci tests COMPLETED CANCELLED $t1)]}"
+refused "cancelled alone" "checks did not pass: tests"
+over "{\"statusCheckRollup\":[$(wf ci tests COMPLETED SUCCESS $t1),$(wf ci tests COMPLETED CANCELLED $t2)]}"
+refused "cancelled after the success" "checks did not pass: tests"
 over "{\"statusCheckRollup\":[$(wf ci lint COMPLETED NEUTRAL $t1)]}"
 answer no "$case_dir/c1"
 check "neutral: ready" grep -q ' ready$' "$case_dir/run.log"
@@ -290,6 +296,10 @@ set_origin c1 ssh://git@ssh.github.com:443/owner/c1.git
 answer v1.1.0 "$case_dir/c1"
 check "ssh URL: merged, and every call names the repository" \
   bash -c "[ $rc = 0 ] && ! grep -v '^pr create' '$GH_STATE/c1/calls' | grep '^pr ' | grep -qv -e ' -R github.com/owner/c1 '"
+synced_case c1
+set_origin c1 github-alias:owner/c1.git
+answer no "$case_dir/c1"
+check "scp URL without a user: the repository is read" grep -q -e '^pr list -R github.com/owner/c1 ' "$GH_STATE/c1/calls"
 synced_case c1
 git -C "$case_dir/c1" remote set-url origin "$case_dir/c1.git"
 answer v1.1.0 "$case_dir/c1"
@@ -362,6 +372,13 @@ answer v1.1.0 --ignore-check outsid --ignore-check 'out.*' "$case_dir/c1"
 check "ignore: part of a name or a pattern does not match" log "checks did not pass: outside"
 check "ignore: a name that matched nothing is said" log "--ignore-check outsid: matched no check"
 check "ignore: none of these merged" none_merged
+skip=$(wf ci docs COMPLETED SKIPPED $t1) neutral=$(wf ci lint COMPLETED NEUTRAL $t1)
+over "{\"statusCheckRollup\":[$skip,$neutral,$bad]}"
+ig v1.1.0
+check "ignore: skipped and neutral vouch for nothing" log "no other check succeeded beside the ignored one"
+over "{\"statusCheckRollup\":[$skip,$neutral]}"
+ig no
+check "ignore: without an ignored failure, skipped is enough" grep -q ' ready$' "$case_dir/run.log"
 over "{\"statusCheckRollup\":[$ok_run,$(wf svc outside COMPLETED SUCCESS $t1)]}"
 ig no
 check "ignore: a named check that passed is not listed" bash -c "grep -q ' ready$' '$case_dir/run.log' && ! grep -q -e IGNORED -e 'matched no check' '$case_dir/run.log'"
@@ -370,7 +387,7 @@ check "ignore: a named check that failed after the table refuses the merge" log 
 check "ignore: and merges nothing, exit 2" bash -c "[ $rc = 2 ] && [ $(merges) = 0 ]"
 over "{\"statusCheckRollup\":[$ok_run,$bad,$(st 'outside/ctx' PENDING)]}"
 ig v1.1.0 --ignore-check outside/ctx
-check "ignore: the row names each one that did not pass" log "ready; IGNORED checks: outside (failure), outside/ctx (pending)"
+check "ignore: the row names each one that did not pass" log "ready; IGNORED checks: svc / outside (failure), outside/ctx (pending)"
 check "ignore: merged" bash -c "[ $rc = 0 ] && [ -e '$GH_STATE/c1/merged' ]"
 # PART=review stops here, to run these cases alone.
 [ "${PART:-all}" != review ] || finish

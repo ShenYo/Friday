@@ -30,8 +30,9 @@
 #   - main has not changed a managed file or the lock in a way the head does
 #     not hold (a squash merge would keep main's version)
 #   - it is not a draft, GitHub calls it mergeable, and it has checks, every
-#     one finished and passed, neutral or skipped. Of the finished runs with one
-#     workflow name and check name, only the newest counts
+#     one finished and passed, neutral or skipped. A cancelled run does not count
+#     beside a newer one with its workflow name and check name. Beside an ignored
+#     check that did not pass, another check must have succeeded
 #
 # A file changed beyond the managed files, the lock and the offered seeds is not
 # an error (a consumer may add a new seed's line there): it is listed by name
@@ -107,7 +108,9 @@ repo_of_url() {
   case "$url" in
     https://*|ssh://*) path=${url#*://}; host=${path%%/*}; path=${path#*/}; host=${host##*@} ;;
     *://*) return 1 ;;
-    *@*:*) host=${url%%:*}; host=${host##*@}; path=${url#*:} ;;
+    # The scp form, with or without a user. A slash before the colon is a path,
+    # which the host pattern below refuses.
+    *:*) host=${url%%:*}; host=${host##*@}; path=${url#*:}; [[ ${url%%:*} != */* ]] || return 1 ;;
     *) return 1 ;;
   esac
   case "$url" in ssh://*) host=${host%%:*} ;; esac
@@ -126,8 +129,14 @@ repo_of_url() {
 # The repository of <target>'s origin, from the URL as written, else as Git
 # expands it (a shorthand set up with url.*.insteadOf).
 repo_of() { # <target>
-  repo_of_url "$(git -C "$1" config --get-all remote.origin.url 2>/dev/null | sed -n 1p)" \
-    || repo_of_url "$(git -C "$1" remote get-url origin 2>/dev/null)"
+  local raw expanded
+  raw=$(git -C "$1" config --get-all remote.origin.url 2>/dev/null | sed -n 1p)
+  expanded=$(git -C "$1" remote get-url origin 2>/dev/null)
+  case "$raw" in
+    *://*|*@*) repo_of_url "$raw" || repo_of_url "$expanded" ;;
+    # `gh:owner/repo` may be such a shorthand or a host: expanded comes first.
+    *) repo_of_url "$expanded" || repo_of_url "$raw" ;;
+  esac
 }
 
 usage="usage: friday-merge-syncs [--tag vX.Y.Z] [--ignore-check <name>]... <consumer-path>..."
@@ -264,11 +273,11 @@ CHECK_DEFS='
     def passed: if .__typename == "StatusContext" then .state == "SUCCESS"
                 else (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED") end;
     def when: .startedAt // "" | if startswith("0001-") then "" else . end;
-    # Of the finished runs of one workflow and check name, only the newest: an
-    # older one was superseded. A run not finished, one with no start time and
-    # one with no workflow name always counts.
+    # Only a cancelled run is superseded, by a newer finished one of its workflow
+    # and check name; an older failure may be another event and stays. A run with
+    # no start time or no workflow name always counts.
     def superseded($all):
-      . as $r | (.workflowName // "") != "" and (pending | not) and when != ""
+      . as $r | (.workflowName // "") != "" and .conclusion == "CANCELLED" and when != ""
       and any($all[]; (.workflowName // "") == $r.workflowName and .name == $r.name
                       and (pending | not) and when > ($r | when));
     def checks: (.statusCheckRollup // []) as $all | [$all[] | select(superseded($all) | not)];
@@ -304,6 +313,9 @@ gate() { # <json> <branch>
     then "checks still pending: \([$c[] | select((ignored | not) and pending) | name] | join(", "))"
     elif any($c[] | select(ignored | not); passed | not)
     then "checks did not pass: \([$c[] | select((ignored | not) and (passed | not)) | name] | join(", "))"
+    elif any($c[]; ignored and (pending or (passed | not)))
+         and (any($c[]; (ignored | not) and (.conclusion // .state) == "SUCCESS") | not)
+    then "no other check succeeded beside the ignored one: nothing vouches for it"
     elif .mergeable == "CONFLICTING" then "it conflicts with main"
     elif .mergeable != "MERGEABLE" then "GitHub has not said it is mergeable; run again"
     else empty end' 2>&1)"
@@ -455,7 +467,7 @@ judge() { # <path as given>
     add_row "$name" "$url" "${oid:0:12}" "unreadable: cannot read its checks"; errors=$((errors + 1)); return
   }
   [ "$skipped" = '[]' ] \
-    || why="$why; IGNORED checks: $(printf '%s' "$skipped" | jq -r '[.[] | "\(.[1]) (\(.[2]))"] | join(", ")')"
+    || why="$why; IGNORED checks: $(printf '%s' "$skipped" | jq -r '[.[] | "\(if .[0] == "" then "" else .[0] + " / " end)\(.[1]) (\(.[2]))"] | join(", ")')"
   [ ${#extra[@]} -eq 0 ] || why="$why; LOOK: ${#extra[@]} file(s) beyond the sync, shown above"
   add_row "$name" "$url" "${oid:0:12}" "$why"
   ready_target+=("$target"); ready_name+=("$name"); ready_num+=("$num")

@@ -185,16 +185,17 @@ For each consumer it takes the open pull request into `main` from the
 repository's own branch that `friday-propagate` makes for that release
 (`chore/sync-managed-core-<tag>`, or `chore/friday-seeds-<tag>`), never a
 fork's, and checks its head commit. It tells `gh` the repository (`-R`) from
-the clone's `origin` URL, ssh or https, resolving an ssh host alias with
+the clone's `origin` URL, ssh (with or without a user) or https, resolving an ssh host alias with
 `ssh -G`; a consumer whose `origin` names no repository is refused. A pull
 request is `ready` only when every managed file is byte-identical to the
 release, mode included, the lock records that release and agrees, `main` has
 not changed a managed file or the lock since the branch was cut, it is not a
 draft, GitHub calls it mergeable, and it has checks that have all passed, ended
-neutral or been skipped. Of the finished runs with one workflow name and check
-name only the newest counts, so a superseded run does not; two workflows with a
-check of the same name stay two checks. A pull request with no checks is not
-ready.
+neutral or been skipped. A cancelled run does not count beside a newer finished
+one with its workflow name and check name; an older failure stays a failure,
+since it may come from another event (`push` beside `pull_request`). Two
+workflows with a check of the same name stay two checks. A pull request with no
+checks is not ready.
 
 `--ignore-check <name>` (repeatable, before the paths) is for a check known to
 fail for a reason outside the pull request, such as an outside service that
@@ -207,9 +208,10 @@ bin/friday-merge-syncs --ignore-check '<check name>' <consumer>...
 
 The name is matched exactly and whole against a check's name or a status
 context. A named check that failed or is still pending does not make the pull
-request not ready, and its row says `IGNORED checks:` with each one. Every other
-rule stays; when the named checks are the only checks it is not ready, since
-nothing vouches for it. A named check that stops passing between the table and
+request not ready, and its row says `IGNORED checks:` with each one and its
+workflow. Every other rule stays; when the named checks are the only checks it
+is not ready, since nothing vouches for it, and beside an ignored check that did
+not pass another check must have succeeded (skipped or neutral is not enough). A named check that stops passing between the table and
 the merge refuses that merge. A name that matched no check is said, so that a
 typing mistake is seen. There is no default list, environment variable or file.
 

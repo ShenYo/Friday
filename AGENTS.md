@@ -110,12 +110,12 @@ Each step ends on the condition that says it is done.
 - **A release's note lives under [`docs/changelog/`](docs/changelog/)**, one file
   per major version, linked from [`CHANGELOG.md`](CHANGELOG.md). The release's
   pull request moves the `Unreleased` entry under the new version and its date
-  (the tag's, in Taipei time); the
-  annotated tag's message is that entry (`git tag -a vX.Y.Z <commit> -F
-  <file>`), and the GitHub Release is created from the tag with
-  `gh release create vX.Y.Z --notes-from-tag`. Pushing the tag and creating
-  the release are each a checkpoint: do them only when the user names the tag
-  and its commit in the current turn.
+  and changes release documents only. Merging it releases:
+  `.github/workflows/release.yml` makes the annotated tag, with that entry as
+  its message, and the GitHub Release ([`docs/releases.md`](docs/releases.md#releases)).
+  Never arm auto-merge on it unless the user asks for that release. Pushing a
+  tag or creating a release by hand stays a checkpoint: do it only when the user
+  names the tag and its commit in the current turn.
 - **Everything Friday needs lives in this repository, and Friday depends on
   no other repository, the personal layer included.** Consumers receive copies
   through `install.sh` and `friday-propagate`, and Friday tracks them only

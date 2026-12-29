@@ -595,7 +595,8 @@ fork 本身就是 producer，而安裝程式執行的是它所安裝那個 relea
    `git tag -a vX.Y.Z <commit> -F <放 changelog 條目的檔案>`（tag 的訊息就是該條目，如
    `docs/releases.md` 所說），然後只推送 tag：`git push origin vX.Y.Z`。建立並推送 release tag 是人的步驟
    （`docs/releases.md`）。
-   tag 必須是 annotated、在 `main` 上，且在 `origin` 上是同一個 tag object。
+   tag 必須是 annotated、在 `main` 上，且在 `origin` 上是同一個 tag object。fork 啟用 Actions 之後，
+   merge release pull request 就會完成這一步（`docs/releases.md`）。
 5. 從那個 checkout 安裝，例如先 `bash install.sh --check <target>`，再 `bash install.sh <target>`。
 
 fork 的 consumer lock 必須記載 fork 自己的名稱。producer slug 只設定一次，就是

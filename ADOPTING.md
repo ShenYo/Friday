@@ -741,7 +741,9 @@ one of them records the upstream producer. Do this in order:
    message is the entry, as `docs/releases.md` says),
    then push only the tag: `git push origin vX.Y.Z`. Cutting and pushing a
    release tag is a person's step (`docs/releases.md`). The tag must be
-   annotated, on `main`, and the same tag object on `origin`.
+   annotated, on `main`, and the same tag object on `origin`. Once the fork
+   enables Actions, merging the release pull request does this step
+   (`docs/releases.md`).
 5. Install from that checkout, for example `bash install.sh --check <target>`
    and then `bash install.sh <target>`.
 

@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# Cut the release that a merged pull request announced, and check such a pull
+# request before it merges. docs/releases.md has the procedure.
+#
+#   bin/release-tag publish <commit>    a commit pushed to main
+#   bin/release-tag check <base-ref>    a pull request, with HEAD its result
+#
+# The release heading is the first `## ` line of the newest docs/changelog/vN.md.
+#
+# publish does nothing for `## Unreleased`, or when the commit's first parent
+# already names that version. For a new `## vX.Y.Z (YYYY-MM-DD)` it makes an
+# annotated tag on the commit, with the entry as its message, pushes that one
+# tag to origin, and creates the GitHub Release with the same text. Run again
+# after a failure, it creates what is missing. It never moves, deletes or forces
+# a tag. The changelog is read from the commit, not from the working tree.
+#
+# check fails when a pull request that adds a release heading changes anything
+# but release documents, or when the heading could not be published.
+set -euo pipefail
+
+KIT_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+NUM='(0|[1-9][0-9]*)'
+HEADING_RE="^## v$NUM\.$NUM\.$NUM \([0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\)\$"
+TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
+
+die() { echo "release-tag: $*" >&2; exit 1; }
+usage() { echo "usage: release-tag publish <commit> | check <base-ref>" >&2; exit 2; }
+g() { git -C "$KIT_ROOT" "$@"; }
+
+# version_of <heading>: vX.Y.Z of a `## vX.Y.Z (date)` line.
+version_of() { local v=${1#\#\# }; printf '%s' "${v%% *}"; }
+
+# higher <a> <b>: is version a above version b?
+higher() {
+  local a b i
+  IFS=. read -r -a a <<< "${1#v}"
+  IFS=. read -r -a b <<< "${2#v}"
+  for i in 0 1 2; do
+    [ "$((10#${a[i]}))" -le "$((10#${b[i]}))" ] || return 0
+    [ "$((10#${a[i]}))" -ge "$((10#${b[i]}))" ] || return 1
+  done
+  return 1
+}
+
+changelog_files() { # <commit>
+  g ls-tree --name-only "$1" docs/changelog/ | grep -E '^docs/changelog/v[0-9]+\.md$' || true
+}
+
+newest_changelog() { # <commit>
+  local f n max=-1 newest=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    n=${f##*/v}; n=$((10#${n%.md}))
+    if [ "$n" -gt "$max" ]; then max=$n; newest=$f; fi
+  done <<< "$(changelog_files "$1")"
+  printf '%s' "$newest"
+}
+
+headings_in() { # <commit> <file>
+  g show "$1:$2" | sed -n -e 's/[[:space:]]*$//' -e '/^## /p'
+}
+
+top_heading() { # <commit>
+  local f all
+  f=$(newest_changelog "$1")
+  [ -n "$f" ] || return 0
+  all=$(headings_in "$1" "$f")
+  printf '%s' "${all%%$'\n'*}"
+}
+
+# The text under the first `## ` heading, without blank lines around it.
+top_entry() { # <commit>
+  local text
+  text=$(g show "$1:$(newest_changelog "$1")")
+  awk '/^## / { if (++n == 2) exit; next }
+       n != 1 { next }
+       /^[[:space:]]*$/ { if (seen) gap = gap "\n"; next }
+       { printf "%s%s\n", gap, $0; gap = ""; seen = 1 }' <<< "$text"
+}
+
+# Release tags on origin, as `<commit> <tag> <annotated|lightweight>`.
+origin_tags() {
+  local list
+  list=$(g ls-remote --tags origin) || die "cannot read the tags on origin."
+  awk '{ name = $2; sub(/^refs\/tags\//, "", name)
+         if (sub(/\^\{\}$/, "", name)) { commit[name] = $1; kind[name] = "annotated" }
+         else if (!(name in commit)) { commit[name] = $1; kind[name] = "lightweight" } }
+       END { for (name in commit) print commit[name], name, kind[name] }' <<< "$list"
+}
+
+create_release_if_missing() { # <tag> <notes file>
+  if (cd "$KIT_ROOT" && gh release view "$1" >/dev/null 2>&1); then
+    echo "release-tag: the GitHub Release $1 is there already."
+    return 0
+  fi
+  (cd "$KIT_ROOT" && gh release create "$1" --verify-tag --title "$1" --notes-file "$2") \
+    || die "the tag $1 is on origin, but its GitHub Release was not created. Run this again."
+  echo "release-tag: created the GitHub Release $1."
+}
+
+publish() {
+  local commit heading version date today before tags line target kind tag
+  commit=$(g rev-parse --verify -q "$1^{commit}") || die "no commit $1."
+  # Without the parent, an old release would look new.
+  [ "$(g rev-parse --is-shallow-repository)" = false ] || die "this clone is shallow: fetch the full history."
+  heading=$(top_heading "$commit")
+  if [ "$heading" = "## Unreleased" ]; then
+    echo "release-tag: the top entry is Unreleased; nothing to release."
+    return 0
+  fi
+  [[ "$heading" =~ $HEADING_RE ]] \
+    || die "the top changelog heading is neither '## Unreleased' nor '## vX.Y.Z (YYYY-MM-DD)': '$heading'"
+  version=$(version_of "$heading")
+
+  if g rev-parse --verify -q "$commit^" >/dev/null; then
+    before=$(top_heading "$commit^")
+    if [ "$(version_of "$before")" = "$version" ]; then
+      echo "release-tag: $version was on top before this commit; nothing to do."
+      tags=$(origin_tags)
+      # A release commit under another one in the same push, or a failed run.
+      grep -q " $version " <<< "$tags" \
+        || echo "::warning::$version has no tag on origin. If the run for its release commit did not succeed, run it again or cut the release by hand (docs/releases.md)."
+      return 0
+    fi
+  fi
+
+  notes=$(mktemp "${TMPDIR:-/tmp}/release-tag.XXXXXX")
+  trap 'rm -f "$notes"' EXIT
+  top_entry "$commit" > "$notes"
+  [ -s "$notes" ] || die "the entry of $version is empty."
+
+  date=${heading##*(}; date=${date%)}
+  today=$(TZ=Asia/Taipei date +%Y-%m-%d)
+  [ "$date" = "$today" ] || echo "release-tag: note: the heading says $date and today in Taipei is $today."
+
+  tags=$(origin_tags)
+  line=$(awk -v t="$version" '$2 == t' <<< "$tags")
+  if [ -n "$line" ]; then
+    read -r target tag kind <<< "$line"
+    [ "$target" = "$commit" ] || die "$tag is on origin at $target, not at $commit. Nothing was changed."
+    [ "$kind" = annotated ] || die "$tag is on origin but is not annotated. Nothing was changed."
+    echo "release-tag: $tag is on origin at this commit."
+    create_release_if_missing "$version" "$notes"
+    return 0
+  fi
+
+  while read -r target tag kind; do
+    [[ "$tag" =~ $TAG_RE ]] || continue
+    higher "$version" "$tag" || die "$version is not higher than the release $tag on origin."
+  done <<< "$tags"
+
+  g tag -a "$version" --cleanup=verbatim -F "$notes" "$commit" \
+    || die "could not make the tag $version. If this clone has one from an earlier attempt, look at it first."
+  g -c push.followTags=false push origin "refs/tags/$version:refs/tags/$version" \
+    || die "could not push the tag $version."
+  echo "release-tag: pushed $version at $commit."
+  create_release_if_missing "$version" "$notes"
+}
+
+check() {
+  local base f old="" new="" line version known top released="" failures=0 other=""
+  base=$(g merge-base "$1" HEAD) || die "no merge base with $1: fetch the full history."
+  while IFS= read -r f; do
+    [ -z "$f" ] || old+="$(headings_in "$base" "$f")"$'\n'
+  done <<< "$(changelog_files "$base")"
+  while IFS= read -r f; do
+    [ -z "$f" ] || new+="$(headings_in HEAD "$f")"$'\n'
+  done <<< "$(changelog_files HEAD)"
+  # The versions that were there; a corrected date is not a new release.
+  known=$(sed -n 's/^## \(v[0-9][0-9.]*\) .*/\1/p' <<< "$old")
+  top=$(top_heading HEAD)
+
+  while IFS= read -r line; do
+    [ -n "$line" ] && [ "$line" != "## Unreleased" ] || continue
+    ! grep -Fxq -- "$line" <<< "$old" || continue
+    if ! [[ "$line" =~ $HEADING_RE ]]; then
+      echo "FAIL a new changelog heading is not '## vX.Y.Z (YYYY-MM-DD)': '$line'"
+      failures=$((failures + 1))
+      continue
+    fi
+    version=$(version_of "$line")
+    ! grep -Fxq -- "$version" <<< "$known" || continue
+    released+="$version "
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      if ! higher "$version" "$f"; then
+        echo "FAIL $version is not higher than $f, which the changelog already has"
+        failures=$((failures + 1))
+        break
+      fi
+    done <<< "$known"
+    if [ "$line" != "$top" ]; then
+      echo "FAIL $version is not the first '## ' heading of the newest changelog file, so it would not be published"
+      failures=$((failures + 1))
+    fi
+  done <<< "$new"
+
+  if [ -n "$released" ]; then
+    while IFS= read -r -d '' f; do
+      case "$f" in
+        docs/changelog/*|CHANGELOG.md|README.md|README.zh-TW.md|ADOPTING.md|ADOPTING.zh-TW.md|docs/releases.md) ;;
+        *) other+="  $f"$'\n' ;;
+      esac
+    done < <(g diff --no-ext-diff --no-renames --name-only -z "$base" HEAD)
+    if [ -n "$other" ]; then
+      echo "FAIL a release pull request (${released% }) changes only release documents; merge these first, in their own pull request:"
+      printf '%s' "$other"
+      failures=$((failures + 1))
+    fi
+  fi
+
+  [ "$failures" -eq 0 ] || { echo "release-tag: $failures problem(s)"; exit 1; }
+  if [ -n "$released" ]; then
+    echo "release-tag: ok, merging this releases ${released% }."
+  else
+    echo "release-tag: ok, no new release heading."
+  fi
+}
+
+[ "$#" -eq 2 ] || usage
+case "$1" in
+  publish) publish "$2" ;;
+  check) check "$2" ;;
+  *) usage ;;
+esac

@@ -1,0 +1,36 @@
+name: Release
+
+# Merging a release pull request is the decision to release. This tags the
+# pushed commit and creates the GitHub Release when the newest changelog file
+# has a new version on top; otherwise it does nothing. docs/releases.md has the
+# procedure, and what to do when a run fails.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One group per commit: nothing cancels a running release, and no later push
+# replaces one that is waiting.
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag and release a new changelog version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: bash bin/release-tag publish "$GITHUB_SHA"

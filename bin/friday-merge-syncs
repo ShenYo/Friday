@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # Merge the sync pull requests of one release: one command, one question.
 #
-#   bin/friday-merge-syncs [--tag vX.Y.Z] <consumer-path>...
+#   bin/friday-merge-syncs [--tag vX.Y.Z] [--ignore-check <name>]... <consumer-path>...
+#
+# --ignore-check, for a check known to fail for a reason outside the pull
+# request: a check whose name (or status context) is exactly <name> does not
+# make it not ready when it failed or is pending, and the row says so. Every
+# other rule stays, and with no other check it is not ready. Before a merge, a
+# named check that has stopped passing since the table refuses it. A name that
+# matched no check anywhere is said. No default, variable or file sets it.
 #
 # A person runs this, in their own terminal, with their own `gh` login. It is
 # the person's review of the sync pull requests, so no agent runs it and
@@ -123,10 +130,12 @@ repo_of() { # <target>
     || repo_of_url "$(git -C "$1" remote get-url origin 2>/dev/null)"
 }
 
-usage="usage: friday-merge-syncs [--tag vX.Y.Z] <consumer-path>..."
+usage="usage: friday-merge-syncs [--tag vX.Y.Z] [--ignore-check <name>]... <consumer-path>..."
+ignored=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --tag) [ $# -ge 2 ] && [ -n "$2" ] || die "$usage"; tag=$2; shift 2 ;;
+    --ignore-check) [ $# -ge 2 ] && [ -n "$2" ] || die "$usage"; ignored+=("$2"); shift 2 ;;
     -*) die "$usage" ;;
     *) break ;;
   esac
@@ -134,6 +143,13 @@ done
 [ $# -ge 1 ] || die "$usage"
 command -v gh >/dev/null || die "'gh' is required to merge pull requests."
 command -v jq >/dev/null || die "'jq' is required."
+# The names to ignore as JSON, and which of them matched a check somewhere.
+ignore_json='[]'
+matched=()
+for name in ${ignored+"${ignored[@]}"}; do
+  ignore_json=$(printf '%s' "$ignore_json" | jq -c --arg n "$name" '. + [$n]') || die "cannot read --ignore-check $name"
+  matched+=(false)
+done
 
 # --- the release, chosen and checked as friday-propagate does ----------------
 [ "$(git -C "$KIT_ROOT" symbolic-ref --short -q HEAD)" = main ] \
@@ -238,11 +254,11 @@ same_release() { # <tag>
   done
 }
 
-# Why the pull request described by <json> cannot be merged as it stands, apart
-# from what its files hold. Nothing when it can.
-gate() { # <json> <branch>
-  one_line "$(printf '%s' "$1" | jq -r --arg branch "$2" '
+# What gate and the ignored checks share: `checks` is the list that counts, and
+# `ignored` says whether --ignore-check names one of them, exactly and whole.
+CHECK_DEFS='
     def name: .name // .context // "unnamed";
+    def ignored: (.name // .context) as $n | any($ignore[]; . == $n);
     def pending: if .__typename == "StatusContext" then (.state == "PENDING" or .state == "EXPECTED")
                  else .status != "COMPLETED" end;
     def passed: if .__typename == "StatusContext" then .state == "SUCCESS"
@@ -255,15 +271,39 @@ gate() { # <json> <branch>
       . as $r | (.workflowName // "") != "" and (pending | not) and when != ""
       and any($all[]; (.workflowName // "") == $r.workflowName and .name == $r.name
                       and (pending | not) and when > ($r | when));
-    (.statusCheckRollup // []) as $all |
-    [$all[] | select(superseded($all) | not)] as $c |
+    def checks: (.statusCheckRollup // []) as $all | [$all[] | select(superseded($all) | not)];
+'
+
+# The ignored checks of <json> that did not pass, as a JSON array of
+# [workflow, name, outcome].
+ignored_failing() { # <json>
+  printf '%s' "$1" | jq -c --argjson ignore "$ignore_json" "$CHECK_DEFS"'
+    [checks[] | select(ignored and (pending or (passed | not)))
+     | [.workflowName // "", name,
+        (if pending then "pending" else (.conclusion // .state // "unknown" | ascii_downcase) end)]]'
+}
+# Whether <now> holds an ignored check that was not failing in <was>.
+ignored_grew() { # <was> <now>
+  [ "$(jq -n --argjson was "$1" --argjson now "$2" \
+    '[$now[] | .[0:2]] as $n | [$was[] | .[0:2]] as $w
+     | any($n[]; . as $k | ([$n[] | select(. == $k)] | length) > ([$w[] | select(. == $k)] | length))')" != false ]
+}
+
+# Why the pull request described by <json> cannot be merged as it stands, apart
+# from what its files hold. Nothing when it can.
+gate() { # <json> <branch>
+  one_line "$(printf '%s' "$1" | jq -r --arg branch "$2" --argjson ignore "$ignore_json" "$CHECK_DEFS"'
+    checks as $c |
     if .state != "OPEN" then "no longer open (\(.state))"
     elif .baseRefName != "main" then "its base is \(.baseRefName), not main"
     elif .headRefName != $branch or .isCrossRepository != false then "its head is not this repository'\''s \($branch)"
     elif .isDraft != false then "it is a draft"
     elif ($c | length) == 0 then "no checks at all"
-    elif any($c[]; pending) then "checks still pending: \([$c[] | select(pending) | name] | join(", "))"
-    elif any($c[]; passed | not) then "checks did not pass: \([$c[] | select(passed | not) | name] | join(", "))"
+    elif all($c[]; ignored) then "every check is an ignored one: nothing vouches for it"
+    elif any($c[] | select(ignored | not); pending)
+    then "checks still pending: \([$c[] | select((ignored | not) and pending) | name] | join(", "))"
+    elif any($c[] | select(ignored | not); passed | not)
+    then "checks did not pass: \([$c[] | select((ignored | not) and (passed | not)) | name] | join(", "))"
     elif .mergeable == "CONFLICTING" then "it conflicts with main"
     elif .mergeable != "MERGEABLE" then "GitHub has not said it is mergeable; run again"
     else empty end' 2>&1)"
@@ -286,13 +326,13 @@ view_pr() { # <target> <number> <repository>
 # One row per consumer; the arrays run in step, for the ones ready to merge.
 rows=$(printf 'CONSUMER\tPULL REQUEST\tHEAD\tRESULT')
 add_row() { rows=$(printf '%s\n%s\t%s\t%s\t%s' "$rows" "$(one_line "$1")" "$(one_line "$2")" "$3" "$(one_line "$4")"); }
-ready_target=(); ready_name=(); ready_num=(); ready_oid=(); ready_branch=(); ready_url=(); ready_repo=()
+ready_target=(); ready_name=(); ready_num=(); ready_oid=(); ready_branch=(); ready_url=(); ready_repo=(); ready_ignored=()
 waiting=0; errors=0; in_sync=0; merged=0
 seen=$'\n'
 
 # Looks at one consumer, adds its row, and records it when it is ready.
 judge() { # <path as given>
-  local target name om list matches others json num url oid branch why base rel m b h f absent offered lock_tag repo
+  local target name om list matches others json num url oid branch why base rel m b h f absent offered lock_tag repo skipped i
   if ! target=$(cd "$1" 2>/dev/null && pwd -P) || ! git -C "$target" rev-parse --git-dir >/dev/null 2>&1; then
     add_row "$(basename "$1")" - - "unreadable: not a git repository: $1"; errors=$((errors + 1)); return
   fi
@@ -342,6 +382,10 @@ judge() { # <path as given>
   [[ $oid =~ ^[0-9a-f]{40}$ ]] || {
     add_row "$name" "$url" - "unreadable: gh gave no head commit"; errors=$((errors + 1)); return
   }
+  for ((i = 0; i < ${#matched[@]}; i++)); do
+    ! printf '%s' "$json" | jq -e --arg n "${ignored[$i]}" 'any(.statusCheckRollup[]?; (.name // .context) == $n)' >/dev/null \
+      || matched[$i]=true
+  done
   why=$(git -C "$target" fetch -q --no-tags --no-recurse-submodules --refmap= origin "refs/heads/$branch" 2>&1) || {
     add_row "$name" "$url" "${oid:0:12}" "unreadable: cannot fetch $branch: $(printf '%s\n' "$why" | sed -n '/./{p;q;}')"
     errors=$((errors + 1)); return
@@ -407,10 +451,15 @@ judge() { # <path as given>
     add_row "$name" "$url" "${oid:0:12}" "not ready: $why"; waiting=$((waiting + 1)); return
   fi
   why=ready
-  [ ${#extra[@]} -eq 0 ] || why="ready; LOOK: ${#extra[@]} file(s) beyond the sync, shown above"
+  skipped=$(ignored_failing "$json") || {
+    add_row "$name" "$url" "${oid:0:12}" "unreadable: cannot read its checks"; errors=$((errors + 1)); return
+  }
+  [ "$skipped" = '[]' ] \
+    || why="$why; IGNORED checks: $(printf '%s' "$skipped" | jq -r '[.[] | "\(.[1]) (\(.[2]))"] | join(", ")')"
+  [ ${#extra[@]} -eq 0 ] || why="$why; LOOK: ${#extra[@]} file(s) beyond the sync, shown above"
   add_row "$name" "$url" "${oid:0:12}" "$why"
   ready_target+=("$target"); ready_name+=("$name"); ready_num+=("$num")
-  ready_oid+=("$oid"); ready_branch+=("$branch"); ready_url+=("$url"); ready_repo+=("$repo")
+  ready_oid+=("$oid"); ready_branch+=("$branch"); ready_url+=("$url"); ready_repo+=("$repo"); ready_ignored+=("$skipped")
 }
 
 for path in "$@"; do judge "$path"; done
@@ -421,6 +470,9 @@ printf '%s\n' "$rows" | awk -F'\t' '
   { for (i = 1; i <= NF; i++) { c[NR, i] = $i; if (length($i) > w[i]) w[i] = length($i) } n = NR; f = NF }
   END { for (r = 1; r <= n; r++) { line = ""; for (i = 1; i <= f; i++) line = line (i < f ? sprintf("%-" w[i] "s  ", c[r, i]) : c[r, i]); print line } }'
 echo ""
+for ((i = 0; i < ${#matched[@]}; i++)); do
+  ${matched[$i]} || echo "--ignore-check $(one_line "${ignored[$i]}"): matched no check of any pull request looked at"
+done
 
 # --- the one question --------------------------------------------------------
 # Throw away what was typed on the terminal (fd 3) before now, a line not yet
@@ -480,6 +532,8 @@ while $confirmed && [ "$i" -lt "$ready" ]; do
   [ "$now" = "$oid" ] || { failed "$name" "not merged: its head moved after it was checked; run again"; continue; }
   why=$(gate "$json" "$branch")
   [ -z "$why" ] || { failed "$name" "not merged: $why"; continue; }
+  skipped=$(ignored_failing "$json") && ! ignored_grew "${ready_ignored[$((i - 1))]}" "$skipped" \
+    || { failed "$name" "not merged: an ignored check changed since the table; run again"; continue; }
   if ! out=$(gh_in "$target" pr merge "$num" -R "$repo" --squash --match-head-commit "$oid"); then
     failed "$name" "not merged: gh failed: $(gh_said "$out")"; continue
   fi

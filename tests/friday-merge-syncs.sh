@@ -329,6 +329,49 @@ tamper c1 "echo added-by-hand >> AGENTS.md"
 answer no "$case_dir/c1"
 check "offered seed, altered: listed, and it alone" \
   bash -c "grep -qx '  AGENTS.md' '$case_dir/run.log' && grep -q 'ready; LOOK: 1 file' '$case_dir/run.log'"
+# --ignore-check: only the check named, exactly and whole.
+synced_case c1
+st() { printf '{"__typename":"StatusContext","context":"%s","state":"%s"}' "$@"; }
+ok_run=$(wf ci tests COMPLETED SUCCESS $t1)
+bad=$(wf svc outside COMPLETED FAILURE $t1)
+ig() { answer "$1" --ignore-check outside "${@:2}" "$case_dir/c1"; }
+for args in "--ignore-check" "--ignore-check ''"; do
+  eval "answer v1.1.0 $args"
+  check "$args with no name: usage error" bash -c "[ $rc = 2 ] && grep -q usage: '$case_dir/run.log'"
+done
+over "{\"statusCheckRollup\":[$ok_run,$bad,$(wf ci lint COMPLETED FAILURE $t1)]}"
+ig v1.1.0
+check "ignore: another failed check still refuses" log "not ready: checks did not pass: lint"
+over "{\"statusCheckRollup\":[$ok_run,$bad,$(wf ci slow IN_PROGRESS '' $t1)]}"
+ig v1.1.0
+check "ignore: another pending check still refuses" log "not ready: checks still pending: slow"
+over "{\"statusCheckRollup\":[$bad]}"
+ig v1.1.0
+check "ignore: the only check is not enough" log "nothing vouches for it"
+over '{"statusCheckRollup":[]}'
+ig v1.1.0
+check "ignore: no checks at all still refuses" log "no checks at all"
+over "{\"statusCheckRollup\":[$ok_run,$bad],\"mergeable\":\"CONFLICTING\"}"
+ig v1.1.0
+check "ignore: a conflict still refuses" log "it conflicts with main"
+over "{\"statusCheckRollup\":[$ok_run,$bad],\"isDraft\":true}"
+ig v1.1.0
+check "ignore: a draft still refuses" log "it is a draft"
+over "{\"statusCheckRollup\":[$ok_run,$bad]}"
+answer v1.1.0 --ignore-check outsid --ignore-check 'out.*' "$case_dir/c1"
+check "ignore: part of a name or a pattern does not match" log "checks did not pass: outside"
+check "ignore: a name that matched nothing is said" log "--ignore-check outsid: matched no check"
+check "ignore: none of these merged" none_merged
+over "{\"statusCheckRollup\":[$ok_run,$(wf svc outside COMPLETED SUCCESS $t1)]}"
+ig no
+check "ignore: a named check that passed is not listed" bash -c "grep -q ' ready$' '$case_dir/run.log' && ! grep -q -e IGNORED -e 'matched no check' '$case_dir/run.log'"
+PTY_BEFORE="printf '{\"statusCheckRollup\":[%s,%s]}' '$ok_run' '$bad' > '$GH_STATE/c1/override.json'" ig v1.1.0
+check "ignore: a named check that failed after the table refuses the merge" log "changed since the table; run again"
+check "ignore: and merges nothing, exit 2" bash -c "[ $rc = 2 ] && [ $(merges) = 0 ]"
+over "{\"statusCheckRollup\":[$ok_run,$bad,$(st 'outside/ctx' PENDING)]}"
+ig v1.1.0 --ignore-check outside/ctx
+check "ignore: the row names each one that did not pass" log "ready; IGNORED checks: outside (failure), outside/ctx (pending)"
+check "ignore: merged" bash -c "[ $rc = 0 ] && [ -e '$GH_STATE/c1/merged' ]"
 # PART=review stops here, to run these cases alone.
 [ "${PART:-all}" != review ] || finish
 

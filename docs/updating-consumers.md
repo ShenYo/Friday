@@ -196,6 +196,23 @@ name only the newest counts, so a superseded run does not; two workflows with a
 check of the same name stay two checks. A pull request with no checks is not
 ready.
 
+`--ignore-check <name>` (repeatable, before the paths) is for a check known to
+fail for a reason outside the pull request, such as an outside service that
+refuses the account that opened it, and named by the person who runs the
+command. It is not for a failing test.
+
+```sh
+bin/friday-merge-syncs --ignore-check '<check name>' <consumer>...
+```
+
+The name is matched exactly and whole against a check's name or a status
+context. A named check that failed or is still pending does not make the pull
+request not ready, and its row says `IGNORED checks:` with each one. Every other
+rule stays; when the named checks are the only checks it is not ready, since
+nothing vouches for it. A named check that stops passing between the table and
+the merge refuses that merge. A name that matched no check is said, so that a
+typing mistake is seen. There is no default list, environment variable or file.
+
 Files changed beyond the managed files, the lock and the offered seeds are
 listed, with their diff, for you to read; they do not make it not ready. So is
 the lock when something other than the fields the sync writes (`friday.repo`,

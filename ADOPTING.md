@@ -737,7 +737,7 @@ one of them records the upstream producer. Do this in order:
 4. After the release pull request merges, pull `main` and cut an annotated tag
    on the commit on `main` that holds the slug edit (normally the release
    commit, which renames the changelog entry):
-   `git tag -a vX.Y.Z <commit> -F <file with the changelog entry>` (the tag's
+   `git tag -a vX.Y.Z <commit> --cleanup=verbatim -F <file with the changelog entry>` (the tag's
    message is the entry, as `docs/releases.md` says),
    then push only the tag: `git push origin vX.Y.Z`. Cutting and pushing a
    release tag is a person's step (`docs/releases.md`). The tag must be

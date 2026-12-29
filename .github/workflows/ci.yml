@@ -81,16 +81,17 @@ jobs:
   # The required check. It always runs: a skipped job would count as passed.
   tests:
     if: always()
-    needs: [suite, checks]
+    needs: [suite, checks, seed-changes]
     runs-on: ubuntu-latest
     steps:
       - name: Every suite and check passed
         env:
           SUITE: ${{ needs.suite.result }}
           CHECKS: ${{ needs.checks.result }}
+          SEEDS: ${{ needs.seed-changes.result }}
         run: |
-          echo "suite=$SUITE checks=$CHECKS"
-          [ "$SUITE" = success ] && [ "$CHECKS" = success ]
+          echo "suite=$SUITE checks=$CHECKS seed-changes=$SEEDS"
+          [ "$SUITE" = success ] && [ "$CHECKS" = success ] && [ "$SEEDS" = success ]
 
   seed-changes:
     runs-on: ubuntu-latest

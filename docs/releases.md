@@ -62,12 +62,14 @@ which the release pull request was prepared or approved.
    heading is malformed, not first in the newest file, or not higher than every
    one before it.
 2. **The owner approves it. That is the decision to release**: merging it
-   publishes, with nothing left to confirm.
+   publishes, with nothing left to confirm. Merge it with squash or a merge
+   commit. A rebase merge of a release pull request with several commits
+   releases nothing: the run on the last one only warns.
 3. **The [`Release`](../.github/workflows/release.yml) workflow does the rest.**
    On the push to `main` it makes the annotated tag on the merged commit, with
    the entry as its message, pushes that one tag, and creates the GitHub Release
-   with the same text. A push whose newest file has `## Unreleased` on top, or
-   the same version as before, releases nothing.
+   with the same text. A push whose newest file has `## Unreleased` on top, or a
+   version that was in the changelog before the push, releases nothing.
 4. **See that it worked.** The run is green, and the release is there:
 
    ```sh
@@ -80,8 +82,9 @@ which the release pull request was prepared or approved.
 **When the run fails**, read its log. It never moves, deletes or forces a tag,
 so after a passing fault run it again (`gh run rerun <run-id> --failed`): it
 creates what is missing. Run it again for the release commit even when later
-commits have reached `main`; a later run only warns that the version has no tag.
-The same warning appears when the release commit was not the last one of a push.
+commits have reached `main`: a later run never cuts that release. It warns that
+the version has no tag only while that version is on top; with `## Unreleased`
+above it, it says there is nothing to release, without a warning.
 Where the workflow cannot do it, do it by hand:
 
 ```sh
@@ -90,9 +93,13 @@ git push origin vX.Y.Z
 gh release create vX.Y.Z --notes-from-tag
 ```
 
-Without `--cleanup=verbatim` Git drops every line that starts with `#`. A
-maintenance release of an older major is also cut by hand: the workflow reads
-only the newest file, and `check` refuses a version below an existing one.
+Without `--cleanup=verbatim` Git drops every line that starts with `#`.
+
+**A maintenance release of an older major** is cut by hand. Put the new heading
+first in that major's file, above its newest, in a release pull request;
+`check` accepts it when it is higher than every version of that file, and the
+workflow does not publish it. After merging, run the commands above on the
+merged commit.
 
 A fork gets the workflow too, and it runs once the fork enables Actions. The
 approval in step 2 is a gate only where the default branch requires it; without

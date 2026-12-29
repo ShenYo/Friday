@@ -7,15 +7,17 @@
 #
 # The release heading is the first `## ` line of the newest docs/changelog/vN.md.
 #
-# publish does nothing for `## Unreleased`, or when the commit's first parent
-# already names that version. For a new `## vX.Y.Z (YYYY-MM-DD)` it makes an
+# publish does nothing for `## Unreleased`, or when a changelog file of the
+# commit's first parent already has that version, on top or not. For a new `## vX.Y.Z (YYYY-MM-DD)` it makes an
 # annotated tag on the commit, with the entry as its message, pushes that one
 # tag to origin, and creates the GitHub Release with the same text. Run again
 # after a failure, it creates what is missing. It never moves, deletes or forces
 # a tag. The changelog is read from the commit, not from the working tree.
 #
 # check fails when a pull request that adds a release heading changes anything
-# but release documents, or when the heading could not be published.
+# but release documents, or when the heading could not be released. A
+# maintenance release of an older major, first in its own file, passes: the
+# workflow does not publish it, so it is cut by hand.
 set -euo pipefail
 
 KIT_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -68,6 +70,15 @@ top_heading() { # <commit>
   printf '%s' "${all%%$'\n'*}"
 }
 
+# The versions that have a release heading in any changelog file, one a line.
+versions_in() { # <commit>
+  local f all=""
+  while IFS= read -r f; do
+    [ -z "$f" ] || all+="$(headings_in "$1" "$f")"$'\n'
+  done <<< "$(changelog_files "$1")"
+  sed -n 's/^## \(v[0-9][0-9.]*\) .*/\1/p' <<< "$all"
+}
+
 # The text under the first `## ` heading, without blank lines around it.
 top_entry() { # <commit>
   local text
@@ -99,7 +110,7 @@ create_release_if_missing() { # <tag> <notes file>
 }
 
 publish() {
-  local commit heading version date today before tags line target kind tag
+  local commit heading version date today known tags line target kind tag
   commit=$(g rev-parse --verify -q "$1^{commit}") || die "no commit $1."
   # Without the parent, an old release would look new.
   [ "$(g rev-parse --is-shallow-repository)" = false ] || die "this clone is shallow: fetch the full history."
@@ -113,13 +124,12 @@ publish() {
   version=$(version_of "$heading")
 
   if g rev-parse --verify -q "$commit^" >/dev/null; then
-    before=$(top_heading "$commit^")
-    if [ "$(version_of "$before")" = "$version" ]; then
-      echo "release-tag: $version was on top before this commit; nothing to do."
+    known=$(versions_in "$commit^")
+    if grep -Fxq -- "$version" <<< "$known"; then
+      echo "release-tag: $version was in the changelog before this commit; nothing to do."
       tags=$(origin_tags)
-      # A release commit under another one in the same push, or a failed run.
       grep -q " $version " <<< "$tags" \
-        || echo "::warning::$version has no tag on origin. If the run for its release commit did not succeed, run it again or cut the release by hand (docs/releases.md)."
+        || echo "::warning::$version has no tag on origin. A rebase merge of its release pull request, a release commit that was not the last of its push, or a failed run leaves this: run the release commit's run again, or cut the release by hand (docs/releases.md)."
       return 0
     fi
   fi
@@ -158,42 +168,52 @@ publish() {
 }
 
 check() {
-  local base f old="" new="" line version known top released="" failures=0 other=""
+  local base f file first is_first own old="" line version known newest released="" failures=0 other=""
   base=$(g merge-base "$1" HEAD) || die "no merge base with $1: fetch the full history."
   while IFS= read -r f; do
     [ -z "$f" ] || old+="$(headings_in "$base" "$f")"$'\n'
   done <<< "$(changelog_files "$base")"
-  while IFS= read -r f; do
-    [ -z "$f" ] || new+="$(headings_in HEAD "$f")"$'\n'
-  done <<< "$(changelog_files HEAD)"
   # The versions that were there; a corrected date is not a new release.
-  known=$(sed -n 's/^## \(v[0-9][0-9.]*\) .*/\1/p' <<< "$old")
-  top=$(top_heading HEAD)
+  known=$(versions_in "$base")
+  newest=$(newest_changelog HEAD)
 
-  while IFS= read -r line; do
-    [ -n "$line" ] && [ "$line" != "## Unreleased" ] || continue
-    ! grep -Fxq -- "$line" <<< "$old" || continue
-    if ! [[ "$line" =~ $HEADING_RE ]]; then
-      echo "FAIL a new changelog heading is not '## vX.Y.Z (YYYY-MM-DD)': '$line'"
-      failures=$((failures + 1))
-      continue
-    fi
-    version=$(version_of "$line")
-    ! grep -Fxq -- "$version" <<< "$known" || continue
-    released+="$version "
-    while IFS= read -r f; do
-      [ -n "$f" ] || continue
-      if ! higher "$version" "$f"; then
-        echo "FAIL $version is not higher than $f, which the changelog already has"
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    first=1
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      is_first=$first
+      first=0
+      [ "$line" != "## Unreleased" ] || continue
+      ! grep -Fxq -- "$line" <<< "$old" || continue
+      if ! [[ "$line" =~ $HEADING_RE ]]; then
+        echo "FAIL a new changelog heading is not '## vX.Y.Z (YYYY-MM-DD)': '$line'"
         failures=$((failures + 1))
-        break
+        continue
       fi
-    done <<< "$known"
-    if [ "$line" != "$top" ]; then
-      echo "FAIL $version is not the first '## ' heading of the newest changelog file, so it would not be published"
-      failures=$((failures + 1))
-    fi
-  done <<< "$new"
+      version=$(version_of "$line")
+      ! grep -Fxq -- "$version" <<< "$known" || continue
+      released+="$version "
+      # The newest file is held to every version, an older major's to its own.
+      own=$known
+      if [ "$file" != "$newest" ] && g cat-file -e "$base:$file" 2>/dev/null; then
+        own=$(sed -n 's/^## \(v[0-9][0-9.]*\) .*/\1/p' <<< "$(headings_in "$base" "$file")")
+        echo "release-tag: $version is in an older major's file, so the workflow does not publish it: after merging, cut $version by hand (docs/releases.md)."
+      fi
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        if ! higher "$version" "$f"; then
+          echo "FAIL $version is not higher than $f, which the changelog already has"
+          failures=$((failures + 1))
+          break
+        fi
+      done <<< "$own"
+      if [ "$is_first" != 1 ]; then
+        echo "FAIL $version is not the first '## ' heading of $file"
+        failures=$((failures + 1))
+      fi
+    done <<< "$(headings_in HEAD "$file")"
+  done <<< "$(changelog_files HEAD)"
 
   if [ -n "$released" ]; then
     while IFS= read -r -d '' f; do
@@ -211,7 +231,7 @@ check() {
 
   [ "$failures" -eq 0 ] || { echo "release-tag: $failures problem(s)"; exit 1; }
   if [ -n "$released" ]; then
-    echo "release-tag: ok, merging this releases ${released% }."
+    echo "release-tag: ok, this adds the release ${released% }."
   else
     echo "release-tag: ok, no new release heading."
   fi

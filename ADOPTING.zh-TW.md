@@ -592,7 +592,7 @@ fork 本身就是 producer，而安裝程式執行的是它所安裝那個 relea
    兩個工具都依標題選條目，否則 fork 的 release 會帶到 upstream 的 Seed changes 段落。
 4. release 的 pull request merge 之後，pull `main`，在 `main` 上含有 slug 修改的 commit（通常就是把
    changelog 條目改名的 release commit）上建立 annotated tag：
-   `git tag -a vX.Y.Z <commit> -F <放 changelog 條目的檔案>`（tag 的訊息就是該條目，如
+   `git tag -a vX.Y.Z <commit> --cleanup=verbatim -F <放 changelog 條目的檔案>`（tag 的訊息就是該條目，如
    `docs/releases.md` 所說），然後只推送 tag：`git push origin vX.Y.Z`。建立並推送 release tag 是人的步驟
    （`docs/releases.md`）。
    tag 必須是 annotated、在 `main` 上，且在 `origin` 上是同一個 tag object。fork 啟用 Actions 之後，

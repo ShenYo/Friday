@@ -131,6 +131,16 @@ check "... and says so, with no warning" bash -c "grep -q 'nothing to do' '$root
 sed -i.bak 's/2026-02-01/2026-02-02/' "$r/docs/changelog/v1.md"; rm "$r/docs/changelog/v1.md.bak"; commit "docs: correct the date"; publish
 check "a corrected date is not a new release" bash -c "[ $rc = 0 ] && grep -q 'nothing to do' '$root/out'"
 
+# 3b. A version the parent's changelog already had is not new, on top or not. The
+#     run for v1.2.0 failed; one PR adds Unreleased, a later one removes it.
+new_repo; release v1.2.0
+sed -i.bak 's/^## v1.2.0 /## Unreleased\n\n&/' "$r/docs/changelog/v1.md"; rm "$r/docs/changelog/v1.md.bak"; commit "docs: add Unreleased"
+sed -i.bak '/^## Unreleased$/,+1d' "$r/docs/changelog/v1.md"; rm "$r/docs/changelog/v1.md.bak"; other later; publish
+check "a heading that comes back on top does not tag that commit" bash -c "[ $rc = 0 ] && [ '$(remote_tags)' = 'v1.1.0 ' ] && [ -z \"\$(ls '$GH_STATE')\" ]"
+check "... and warns that the version has no tag" says "::warning::v1.2.0 has no tag on origin"
+git -C "$r" tag -a v1.2.0 -m x HEAD~2; git -C "$r" push -q origin v1.2.0; publish
+check "... with the tag there, the run is green and quiet" bash -c "[ $rc = 0 ] && ! grep -q '::warning::' '$root/out'"
+
 # 4. The Release failed: run again.
 new_repo; release v1.2.0; GH_FAIL=1 publish
 check "a failed Release fails the run" exits 1
@@ -201,7 +211,7 @@ new_repo; branch
 mkdir -p "$r/docs"
 for f in CHANGELOG.md README.md README.zh-TW.md ADOPTING.md ADOPTING.zh-TW.md docs/releases.md; do echo x > "$r/$f"; done
 release v1.2.0; checkpr
-check "check: a release with only release documents passes" bash -c "[ $rc = 0 ] && grep -q 'releases v1.2.0' '$root/out'"
+check "check: a release with only release documents passes" bash -c "[ $rc = 0 ] && grep -q 'adds the release v1.2.0' '$root/out'"
 
 new_repo; branch; release v1.2.0; other one; checkpr
 check "check: a release that changes code fails" exits 1
@@ -220,9 +230,37 @@ check "check: a version below an existing one fails" bash -c "[ $rc = 1 ] && gre
 new_repo; branch; heading '## v1.2.0'; checkpr
 check "check: a malformed new heading fails" bash -c "[ $rc = 1 ] && grep -q 'is not' '$root/out'"
 new_repo; branch; printf '\n## v1.2.0 (2026-02-01)\n\n- x.\n' >> "$r/docs/changelog/v1.md"; commit "docs: below"; checkpr
-check "check: a release below the top would never be published, and fails" bash -c "[ $rc = 1 ] && grep -q 'would not be published' '$root/out'"
+check "check: a release below the top would never be published, and fails" bash -c "[ $rc = 1 ] && grep -q 'not the first' '$root/out'"
 new_repo; branch; sed -i.bak 's/2026-01-01/2026-01-02/' "$r/docs/changelog/v1.md"; rm "$r/docs/changelog/v1.md.bak"; other one; checkpr
 check "check: a corrected date is not a new release" exits 0
+
+# A maintenance release of an older major: cut by hand, but it may merge.
+two_majors() {
+  new_repo
+  printf '# v2\n\n## v2.0.0 (2026-02-01)\n\n- two.\n' > "$r/docs/changelog/v2.md"; commit "docs: v2"
+  branch
+}
+two_majors; release v1.2.0; checkpr
+check "check: a release first in an older major's file passes" exits 0
+check "... and says it is cut by hand" says "cut v1.2.0 by hand"
+two_majors; release v1.2.0; other one; checkpr
+check "check: ... and it holds only release documents" bash -c "[ $rc = 1 ] && grep -q '  code.sh' '$root/out'"
+two_majors; release v1.0.9; checkpr
+check "check: ... and is higher than every version of its file" bash -c "[ $rc = 1 ] && grep -qF 'not higher than v1.1.0' '$root/out'"
+two_majors; printf '\n## v1.2.0 (2026-02-01)\n\n- x.\n' >> "$r/docs/changelog/v1.md"; commit "docs: below"; checkpr
+check "check: ... and is first in its file" bash -c "[ $rc = 1 ] && grep -q 'not the first' '$root/out'"
+
+# The required check of ci.yml, run with each job it waits for failing in turn.
+ci=${CI_UNDER_TEST:-$source_root/.github/workflows/ci.yml}
+job=$(sed -n '/^  tests:$/,/^  [a-z-]*:$/p' "$ci" | sed '$d')
+script=$(sed -n '/^        run: |$/,$p' <<< "$job" | sed '1d')
+gate() { SUITE=$1 CHECKS=$2 SEEDS=$3 bash -ec "$script" >/dev/null 2>&1; }
+check "ci: the required check waits for seed-changes and reads its result" bash -c \
+  'grep -q "^    needs: \[.*seed-changes.*\]" <<< "$1" && grep -qF "SEEDS: \${{ needs.seed-changes.result }}" <<< "$1"' _ "$job"
+check "ci: ... passes when every job passed" gate success success success
+for result in failure skipped cancelled; do
+  if gate success success "$result"; then fail "ci: ... fails when seed-changes is $result"; else ok "ci: ... fails when seed-changes is $result"; fi
+done
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

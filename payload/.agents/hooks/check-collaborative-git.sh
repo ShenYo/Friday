@@ -1366,5 +1366,30 @@ collaborative_long_exit=$?
 set -e
 [ "$collaborative_long_exit" -eq 0 ] \
   || fail "collaborative-Git guard returned $collaborative_long_exit (142 is the alarm) for a ${#long_command}-character command: $collaborative_long_output"
+# Where SIGPIPE is ignored, as on some CI runners, bash reports a write to a
+# `grep -q` that has already found its match. The text is longer than a pipe holds,
+# so that happens on every run; only the guard's own message may reach stderr.
+long_lines=$(awk 'BEGIN { for (n = 0; n < 4000; n++) print "+ a line that no rule of the guards matches" }')
+ignored_pipe_run() { # guard, tool, command
+  local payload
+  payload=$(printf '%s' "$3" | jq -Rs --arg tool "$2" '{tool_name:$tool,tool_input:{command:.}}')
+  set +e
+  ignored_pipe_output=$( (trap '' PIPE; printf '%s' "$payload" | "$repo_root/.agents/hooks/$1") 2>&1)
+  ignored_pipe_exit=$?
+  set -e
+}
+for ignored_pipe_case in \
+  "apply_patch:*** Begin Patch"$'\n'"*** Delete File: a.txt"$'\n'"$long_lines"$'\n'"*** End Patch" \
+  "Bash:git push --force"$'\n'": \"$long_lines\""; do
+  ignored_pipe_run guard-collaborative-git.sh "${ignored_pipe_case%%:*}" "${ignored_pipe_case#*:}"
+  case "$ignored_pipe_exit:$ignored_pipe_output" in
+    2:BLOCKED:*) ;;
+    *) fail "with SIGPIPE ignored, the collaborative-Git guard returned $ignored_pipe_exit and: ${ignored_pipe_output:0:300}" ;;
+  esac
+done
+ignored_pipe_run guard-protected-paths.sh apply_patch \
+  "*** Begin Patch"$'\n'"*** Update File: a.txt"$'\n'"$long_lines"$'\n'"*** End Patch"
+[ "$ignored_pipe_exit:$ignored_pipe_output" = 0: ] \
+  || fail "with SIGPIPE ignored, the protected-paths guard returned $ignored_pipe_exit and: ${ignored_pipe_output:0:300}"
 
 echo "Agent workflow guardrails passed."

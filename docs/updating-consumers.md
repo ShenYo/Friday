@@ -172,7 +172,9 @@ unreadable row.
 The person who reviews them can merge them all with one command and one
 confirmation, instead of opening each repository. Run it yourself, in your own
 terminal, with your own `gh` login; an agent does not run it. Read the pull
-requests first: typing the release tag is your approval of them.
+requests first: typing the release tag is your approval of them. The terminal
+is not proof of a person: an agent with a pseudo-terminal could answer. The rule
+forbids it; nothing in the script stops it.
 
 ```sh
 bin/friday-merge-syncs <consumer>...
@@ -182,20 +184,33 @@ bin/friday-merge-syncs --tag vX.Y.Z <consumer>...
 For each consumer it takes the open pull request into `main` from the
 repository's own branch that `friday-propagate` makes for that release
 (`chore/sync-managed-core-<tag>`, or `chore/friday-seeds-<tag>`), never a
-fork's, and checks its head commit. It is `ready` only when every managed file
-is byte-identical to the release, mode included, the lock records that release
-and agrees, `main` has not changed a managed file or the lock since the branch
-was cut, it is not a draft, GitHub calls it mergeable, and it has checks that
-have all passed or been skipped. A pull request with no checks is not ready.
-Files changed beyond the managed files, the lock and the offered seeds are
-listed, with their diff, for you to read; they do not make it not ready.
+fork's, and checks its head commit. It tells `gh` the repository (`-R`) from
+the clone's `origin` URL, ssh or https, resolving an ssh host alias with
+`ssh -G`; a consumer whose `origin` names no repository is refused. A pull
+request is `ready` only when every managed file is byte-identical to the
+release, mode included, the lock records that release and agrees, `main` has
+not changed a managed file or the lock since the branch was cut, it is not a
+draft, GitHub calls it mergeable, and it has checks that have all passed, ended
+neutral or been skipped. Of the finished runs with one workflow name and check
+name only the newest counts, so a superseded run does not; two workflows with a
+check of the same name stay two checks. A pull request with no checks is not
+ready.
 
-It then prints a table and asks once. Typing the release tag squash-merges the
-ready ones, each bound to the head commit that was checked, after its head and
-checks are read again; anything else merges nothing. Without a terminal it
-prints the table and merges nothing, and no flag or environment variable skips
-the question. A failed merge is named and the others go on. A change to a
-consumer's `main` between the check and the merge is not seen.
+Files changed beyond the managed files, the lock and the offered seeds are
+listed, with their diff, for you to read; they do not make it not ready. So is
+the lock when something other than the fields the sync writes (`friday.repo`,
+`commit`, `tag`, `synced`, `managed_core`, `seeds_offered`) changed in it.
+Control characters in what is shown, the bidirectional ones included, are
+replaced by `?`.
+
+It then prints a table and asks once. What you typed before the question is
+thrown away. Typing the release tag squash-merges the ready ones, each bound to
+the head commit that was checked, after its head and checks are read again;
+anything else merges nothing. Unless standard input and standard output are both
+a terminal it merges nothing, so do not pipe or redirect it; no flag or
+environment variable skips the question. A failed merge is named and the others
+go on. A change to a consumer's `main` between the check and the merge is not
+seen.
 
 Exit status: `0` every consumer named is merged or `in sync`; `3` at least one
 is not (not ready, no pull request, not confirmed, no terminal); `2` a tool

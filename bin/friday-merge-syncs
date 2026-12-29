@@ -12,8 +12,10 @@
 # Friday's main. For each consumer it finds the open pull request into main
 # from a branch of the same repository (never a fork's) named as
 # friday-propagate names it for that release: chore/sync-managed-core-<tag>,
-# or chore/friday-seeds-<tag> for a seeds-only one. It fetches the pull
-# request's head commit, without touching the working tree or a local branch,
+# or chore/friday-seeds-<tag> for a seeds-only one. gh is told the repository
+# with -R, read from the clone's origin URL (ssh or https; an ssh host alias is
+# resolved with `ssh -G`); a consumer whose origin names none is refused. It
+# fetches the head commit, without touching the working tree or a local branch,
 # and calls it ready only when all of this holds:
 #
 #   - every managed file of the release is there, byte for byte, mode included
@@ -21,18 +23,22 @@
 #   - main has not changed a managed file or the lock in a way the head does
 #     not hold (a squash merge would keep main's version)
 #   - it is not a draft, GitHub calls it mergeable, and it has checks, every
-#     one finished and passed or skipped
+#     one finished and passed, neutral or skipped. Of the finished runs with one
+#     workflow name and check name, only the newest counts
 #
 # A file changed beyond the managed files, the lock and the offered seeds is not
 # an error (a consumer may add a new seed's line there): it is listed by name
-# and its diff is shown, for the person to read before answering.
+# and its diff is shown, for the person to read before answering. So is the lock
+# when something other than the fields the sync writes changed in it.
 #
 # Then one table and one question, on the terminal: typing the release tag
-# merges the ready ones; anything else merges nothing. Without a terminal on
-# standard input and /dev/tty it merges nothing. No flag or environment variable
-# skips the question. Each merge is a squash bound to the head commit that was
-# checked, after its checks are read once more. Never --admin, --auto or
-# --delete-branch.
+# merges the ready ones; anything else merges nothing. Input typed before the
+# question is printed is thrown away. Without a terminal on standard input, on
+# standard output and at /dev/tty it merges nothing. No flag or environment
+# variable skips the question. A terminal is not proof of a person: an agent
+# with a pseudo-terminal could answer. The rule forbids it; nothing here stops
+# it. Each merge is a squash bound to the head commit that was checked, after
+# its checks are read once more. Never --admin, --auto or --delete-branch.
 #
 # A consumer with no such pull request is `in sync` when the lock on its
 # origin/main agrees with the files there and records this release, or one with
@@ -65,7 +71,14 @@ die() { echo "friday-merge-syncs: $*" >&2; exit 2; }
 note() { printf '  %s\n' "$*"; }
 # Text from a consumer or from GitHub, with control characters replaced, so
 # that none of it can rewrite what the terminal shows.
-plain() { LC_ALL=C tr '\000-\010\013-\037\177' '[?*]'; }
+# Replaced: the C0 controls and DEL, and in UTF-8 the C1 controls (U+0080 to
+# U+009F) and the bidirectional controls (U+061C, U+200E, U+200F, U+202A to
+# U+202E, U+2066 to U+2069). Other text, in any language, passes.
+plain() {
+  LC_ALL=C tr '\000-\010\013-\037\177' '[?*]' | LC_ALL=C sed \
+    -e $'s/\xc2[\x80-\x9f]/?/g' -e $'s/\xd8\x9c/?/g' \
+    -e $'s/\xe2\x80[\x8e\x8f\xaa-\xae]/?/g' -e $'s/\xe2\x81[\xa6-\xa9]/?/g'
+}
 one_line() { printf '%s' "$1" | tr '\t\n' '  ' | plain; }
 
 # gh_in <dir> <args>...: run gh there and print its standard output. When it
@@ -80,6 +93,35 @@ gh_in() {
 }
 # The first line of what a failed gh_in said.
 gh_said() { one_line "$(printf '%s\n' "${1##*$'\001'}" | sed -n '/./{p;q;}')"; }
+
+# HOST/OWNER/REPO of <url>, an ssh or https Git URL; fails for any other.
+repo_of_url() {
+  local url=$1 host path real
+  case "$url" in
+    https://*|ssh://*) path=${url#*://}; host=${path%%/*}; path=${path#*/}; host=${host##*@} ;;
+    *://*) return 1 ;;
+    *@*:*) host=${url%%:*}; host=${host##*@}; path=${url#*:} ;;
+    *) return 1 ;;
+  esac
+  case "$url" in ssh://*) host=${host%%:*} ;; esac
+  path=${path%/}; path=${path%.git}
+  [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]+)?$ ]] || return 1
+  [[ $path =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || return 1
+  case "$url" in
+    https://*) ;;
+    *) # An alias from the ssh configuration is not a host gh knows.
+      real=$(ssh -G "$host" 2>/dev/null | sed -n 's/^hostname //p')
+      host=${real:-$host} ;;
+  esac
+  [ "$host" != ssh.github.com ] || host=github.com
+  printf '%s/%s\n' "$host" "$path"
+}
+# The repository of <target>'s origin, from the URL as written, else as Git
+# expands it (a shorthand set up with url.*.insteadOf).
+repo_of() { # <target>
+  repo_of_url "$(git -C "$1" config --get-all remote.origin.url 2>/dev/null | sed -n 1p)" \
+    || repo_of_url "$(git -C "$1" remote get-url origin 2>/dev/null)"
+}
 
 usage="usage: friday-merge-syncs [--tag vX.Y.Z] <consumer-path>..."
 while [ $# -gt 0 ]; do
@@ -179,6 +221,12 @@ lock_field() { # <target> <commit> <field>
   git -C "$1" cat-file blob "$2:$CONSUMER_LOCK" 2>/dev/null | jq -r --arg f "$3" '.friday[$f]? | strings' 2>/dev/null
 }
 
+# What the lock at <commit> of <target> holds besides the fields a sync writes.
+lock_rest() { # <target> <commit>
+  git -C "$1" cat-file blob "$2:$CONSUMER_LOCK" 2>/dev/null \
+    | jq -cS 'del(.friday.repo, .friday.commit, .friday.tag, .friday.synced, .managed_core, .seeds_offered)' 2>/dev/null
+}
+
 # The tag a lock records names the same payload and managed-core list.
 same_release() { # <tag>
   local p
@@ -198,8 +246,17 @@ gate() { # <json> <branch>
     def pending: if .__typename == "StatusContext" then (.state == "PENDING" or .state == "EXPECTED")
                  else .status != "COMPLETED" end;
     def passed: if .__typename == "StatusContext" then .state == "SUCCESS"
-                else (.conclusion == "SUCCESS" or .conclusion == "SKIPPED") end;
-    (.statusCheckRollup // []) as $c |
+                else (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED") end;
+    def when: .startedAt // "" | if startswith("0001-") then "" else . end;
+    # Of the finished runs of one workflow and check name, only the newest: an
+    # older one was superseded. A run not finished, one with no start time and
+    # one with no workflow name always counts.
+    def superseded($all):
+      . as $r | (.workflowName // "") != "" and (pending | not) and when != ""
+      and any($all[]; (.workflowName // "") == $r.workflowName and .name == $r.name
+                      and (pending | not) and when > ($r | when));
+    (.statusCheckRollup // []) as $all |
+    [$all[] | select(superseded($all) | not)] as $c |
     if .state != "OPEN" then "no longer open (\(.state))"
     elif .baseRefName != "main" then "its base is \(.baseRefName), not main"
     elif .headRefName != $branch or .isCrossRepository != false then "its head is not this repository'\''s \($branch)"
@@ -214,10 +271,10 @@ gate() { # <json> <branch>
 
 # `gh pr view` of <number>, asked again while GitHub is still working out
 # whether it can be merged.
-view_pr() { # <target> <number>
+view_pr() { # <target> <number> <repository>
   local i json
   for i in 1 2 3; do
-    json=$(gh_in "$1" pr view "$2" --json \
+    json=$(gh_in "$1" pr view "$2" -R "$3" --json \
       number,url,state,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,mergeable,statusCheckRollup) \
       || { printf '%s' "$json"; return 1; }
     [ "$(printf '%s' "$json" | jq -r .mergeable 2>/dev/null)" = UNKNOWN ] && [ "$i" != 3 ] || break
@@ -229,13 +286,13 @@ view_pr() { # <target> <number>
 # One row per consumer; the arrays run in step, for the ones ready to merge.
 rows=$(printf 'CONSUMER\tPULL REQUEST\tHEAD\tRESULT')
 add_row() { rows=$(printf '%s\n%s\t%s\t%s\t%s' "$rows" "$(one_line "$1")" "$(one_line "$2")" "$3" "$(one_line "$4")"); }
-ready_target=(); ready_name=(); ready_num=(); ready_oid=(); ready_branch=(); ready_url=()
+ready_target=(); ready_name=(); ready_num=(); ready_oid=(); ready_branch=(); ready_url=(); ready_repo=()
 waiting=0; errors=0; in_sync=0; merged=0
 seen=$'\n'
 
 # Looks at one consumer, adds its row, and records it when it is ready.
 judge() { # <path as given>
-  local target name om list matches others json num url oid branch why base rel m b h f absent offered lock_tag
+  local target name om list matches others json num url oid branch why base rel m b h f absent offered lock_tag repo
   if ! target=$(cd "$1" 2>/dev/null && pwd -P) || ! git -C "$target" rev-parse --git-dir >/dev/null 2>&1; then
     add_row "$(basename "$1")" - - "unreadable: not a git repository: $1"; errors=$((errors + 1)); return
   fi
@@ -247,7 +304,11 @@ judge() { # <path as given>
     add_row "$name" - - "unreadable: cannot fetch origin main: $(printf '%s\n' "$why" | sed -n '/./{p;q;}')"
     errors=$((errors + 1)); return
   fi
-  list=$(gh_in "$target" pr list --state open --base main --limit 200 --json number,url,headRefName,isCrossRepository) || {
+  repo=$(repo_of "$target") || {
+    add_row "$name" - - "unreadable: origin's URL names no repository (ssh or https, host/owner/repo)"
+    errors=$((errors + 1)); return
+  }
+  list=$(gh_in "$target" pr list -R "$repo" --state open --base main --limit 200 --json number,url,headRefName,isCrossRepository) || {
     add_row "$name" - - "unreadable: gh failed: $(gh_said "$list")"; errors=$((errors + 1)); return
   }
   matches=$(printf '%s' "$list" | jq -r --arg a "$BRANCH_PREFIX-$tag" --arg b "$SEEDS_BRANCH_PREFIX-$tag" \
@@ -274,7 +335,7 @@ judge() { # <path as given>
   fi
   read -r num branch url <<< "$matches"
 
-  json=$(view_pr "$target" "$num") || {
+  json=$(view_pr "$target" "$num" "$repo") || {
     add_row "$name" "$url" - "unreadable: gh failed: $(gh_said "$json")"; errors=$((errors + 1)); return
   }
   oid=$(printf '%s' "$json" | jq -r '.headRefOid // empty' 2>/dev/null)
@@ -318,7 +379,10 @@ judge() { # <path as given>
     | jq -r '.seeds_offered? | arrays | .[] | strings' 2>/dev/null)
   local extra=()
   while IFS= read -r -d '' f; do
-    [ "$f" != "$CONSUMER_LOCK" ] || continue
+    if [ "$f" = "$CONSUMER_LOCK" ]; then
+      [ "$(lock_rest "$target" "$base")" = "$(lock_rest "$target" "$oid")" ] || extra+=("$f")
+      continue
+    fi
     for rel in "${managed[@]}"; do [ "$rel" != "$f" ] || continue 2; done
     absent=true
     [ -z "$(entry "$target" "$om" "$f")$(entry "$target" "$base" "$f")" ] || absent=false
@@ -346,7 +410,7 @@ judge() { # <path as given>
   [ ${#extra[@]} -eq 0 ] || why="ready; LOOK: ${#extra[@]} file(s) beyond the sync, shown above"
   add_row "$name" "$url" "${oid:0:12}" "$why"
   ready_target+=("$target"); ready_name+=("$name"); ready_num+=("$num")
-  ready_oid+=("$oid"); ready_branch+=("$branch"); ready_url+=("$url")
+  ready_oid+=("$oid"); ready_branch+=("$branch"); ready_url+=("$url"); ready_repo+=("$repo")
 }
 
 for path in "$@"; do judge "$path"; done
@@ -359,11 +423,38 @@ printf '%s\n' "$rows" | awk -F'\t' '
 echo ""
 
 # --- the one question --------------------------------------------------------
+# Throw away what was typed on the terminal (fd 3) before now, a line not yet
+# ended included, so that nothing typed ahead of the question answers it. bash
+# 3.2 cannot poll, so the terminal is read without line editing until a tenth
+# of a second brings nothing. Fails when that cannot be done.
+saved_tty=
+restore_tty() {
+  [ -z "$saved_tty" ] || stty "$saved_tty" <&3 2>/dev/null || return 1
+  saved_tty=
+}
+discard_typed() {
+  local i n
+  saved_tty=$(stty -g <&3 2>/dev/null) || return 1
+  # An interrupted run leaves the terminal as it was.
+  trap 'restore_tty; exit 130' HUP INT TERM
+  stty -icanon min 0 time 1 <&3 2>/dev/null || return 1
+  for ((i = 0; i < 1000; i++)); do
+    n=$(dd bs=1024 count=1 <&3 2>/dev/null | wc -c)
+    [ "$n" -gt 0 ] || break
+  done
+  restore_tty || return 1
+  trap - HUP INT TERM
+  # Input that never paused was not all thrown away.
+  [ "$i" -lt 1000 ]
+}
 ready=${#ready_target[@]}
 confirmed=false
 if [ "$ready" -gt 0 ]; then
-  if [ ! -t 0 ] || ! { exec 3<>/dev/tty; } 2>/dev/null; then
+  if [ ! -t 0 ] || [ ! -t 1 ] || ! { exec 3<>/dev/tty; } 2>/dev/null; then
     echo "Nothing was merged: the question needs a terminal. Run this yourself, in your own terminal."
+  elif ! discard_typed; then
+    restore_tty
+    echo "Nothing was merged: what was typed before the question could not be thrown away."
   else
     printf 'Type %s to merge the %d ready pull request(s); anything else merges nothing: ' "$tag" "$ready" >&3
     answer=
@@ -381,18 +472,18 @@ failed() { echo "FAILED $(one_line "$1"): $2"; errors=$((errors + 1)); }
 i=0
 while $confirmed && [ "$i" -lt "$ready" ]; do
   target=${ready_target[$i]} name=${ready_name[$i]} num=${ready_num[$i]}
-  oid=${ready_oid[$i]} branch=${ready_branch[$i]} url=${ready_url[$i]}
+  oid=${ready_oid[$i]} branch=${ready_branch[$i]} url=${ready_url[$i]} repo=${ready_repo[$i]}
   i=$((i + 1))
   # Time has passed since the table: the head, the base and the checks again.
-  json=$(view_pr "$target" "$num") || { failed "$name" "not merged: gh failed: $(gh_said "$json")"; continue; }
+  json=$(view_pr "$target" "$num" "$repo") || { failed "$name" "not merged: gh failed: $(gh_said "$json")"; continue; }
   now=$(printf '%s' "$json" | jq -r '.headRefOid // empty' 2>/dev/null)
   [ "$now" = "$oid" ] || { failed "$name" "not merged: its head moved after it was checked; run again"; continue; }
   why=$(gate "$json" "$branch")
   [ -z "$why" ] || { failed "$name" "not merged: $why"; continue; }
-  if ! out=$(gh_in "$target" pr merge "$num" --squash --match-head-commit "$oid"); then
+  if ! out=$(gh_in "$target" pr merge "$num" -R "$repo" --squash --match-head-commit "$oid"); then
     failed "$name" "not merged: gh failed: $(gh_said "$out")"; continue
   fi
-  state=$(gh_in "$target" pr view "$num" --json state) \
+  state=$(gh_in "$target" pr view "$num" -R "$repo" --json state) \
     && state=$(printf '%s' "$state" | jq -r .state 2>/dev/null) || state=unknown
   [ "$state" = MERGED ] || { failed "$name" "gh accepted the merge but the pull request reads '$(one_line "${state##*$'\001'}")'; look at $(one_line "$url")"; continue; }
   echo "merged $(one_line "$name") $(one_line "$url")"

@@ -39,7 +39,9 @@ dir="${GH_STATE:?}/$(basename "$PWD")"
 mkdir -p "$dir"
 [ -f "$dir/list.json" ] || echo '[]' > "$dir/list.json"
 printf '%s ' "$@" >> "$dir/calls"; echo >> "$dir/calls"
+printf '%s\n' "${GH_REPO-unset}" >> "$dir/env"
 [ ! -e "$dir/gh_fail" ] || { echo "gh: the stand-in refused" >&2; exit 1; }
+# The local bare origin behind the URL the clone names.
 bare=$(git remote get-url origin)
 arg_after() { local want=$1; shift; while [ $# -gt 1 ]; do [ "$1" = "$want" ] && { echo "$2"; return; }; shift; done; }
 case "$1 $2" in
@@ -74,10 +76,19 @@ case "$1 $2" in
 esac
 EOF_GH
 chmod +x "$shim/gh"
+# `ssh -G <alias>`, as a configuration with one host alias would answer.
+cat > "$shim/ssh" <<'EOF_SSH'
+#!/usr/bin/env bash
+[ "$1" = -G ] || exit 1
+case "$2" in github-alias) echo "hostname github.com" ;; *) echo "hostname $2" ;; esac
+EOF_SSH
+chmod +x "$shim/ssh"
 
 # Run a command on a pseudo-terminal and answer its question. $PTY_ANSWER is
 # typed when the question appears, after $PTY_BEFORE (a shell command) ran.
-# $PTY_MODE=no-ctty gives it a terminal on standard input but no /dev/tty.
+# $PTY_EARLY is typed at once, long before the question, as it is.
+# $PTY_MODE=no-ctty gives it a terminal on standard input and output in a new
+# session, for a system that then has no /dev/tty.
 cat > "$root/pty.py" <<'EOF_PY'
 import os, pty, select, subprocess, sys, threading, time
 
@@ -102,26 +113,33 @@ argv = sys.argv[1:]
 out = bytearray()
 if os.environ.get("PTY_MODE") == "no-ctty":
     leader, follower = os.openpty()
-    child = subprocess.Popen(argv, stdin=follower, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, start_new_session=True)
+    child = subprocess.Popen(argv, stdin=follower, stdout=follower,
+                             stderr=follower, start_new_session=True)
+    text = bytearray()
 
-    # What the terminal echoes is read, or macOS holds the exit until it is.
+    # Read the terminal all along, or macOS holds the exit until it is read.
     def swallow():
         try:
-            while os.read(leader, 4096):
-                pass
+            while True:
+                data = os.read(leader, 4096)
+                if not data:
+                    return
+                text.extend(data)
         except OSError:
             pass
 
     threading.Thread(target=swallow, daemon=True).start()
     os.write(leader, (os.environ.get("PTY_ANSWER", "") + "\n").encode())
-    text = child.communicate(timeout=120)[0]
-    sys.stdout.buffer.write(text)
+    child.wait(timeout=120)
+    time.sleep(0.5)
+    sys.stdout.buffer.write(bytes(text).replace(b"\r\n", b"\n"))
     sys.exit(child.returncode)
 
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp(argv[0], argv)
+if os.environ.get("PTY_EARLY"):
+    os.write(fd, os.environ["PTY_EARLY"].encode())
 asked = [False]
 
 def answer(seen):
@@ -164,7 +182,14 @@ new_consumer() {
   done < "$kit/bin/managed-core.txt"
   bash "$kit/bin/friday-lock" write "$c" >/dev/null
   gq -C "$c" add -A && gq -C "$c" commit -q -m "chore: adopt v1"
-  gq -C "$c" remote add origin "$c.git" && gq -C "$c" push -q origin main
+  set_origin "$1" "https://github.com/owner/${1// /-}.git"
+  gq -C "$c" push -q origin main
+}
+# Give <consumer> the origin <url>; Git itself still reaches the local bare one.
+set_origin() { # <consumer> <url>
+  local c="$case_dir/$1"
+  git -C "$c" remote remove origin 2>/dev/null
+  git -C "$c" remote add origin "$2" && git -C "$c" config "url.$c.git.insteadOf" "$2"
 }
 release() { gq -C "$kit" tag -a "$1" -m "release $1" && gq -C "$kit" push -q origin "refs/tags/$1"; }
 m1() { grep -v -e '^#' -e '^!' -e '^[[:space:]]*$' "$kit/bin/managed-core.txt" | sed -n "${1}p"; }
@@ -197,6 +222,115 @@ merges() { cat "$GH_STATE"/*/calls 2>/dev/null | grep -c '^pr merge' || true; }
 merged() { [ -e "$GH_STATE/$1/merged" ]; }
 rc_is() { [ "$rc" = "$1" ]; }
 none_merged() { [ "$(merges)" = 0 ]; }
+over() { printf '%s' "$1" > "$GH_STATE/c1/override.json"; }
+refused() { # <name> <text the reason must hold>
+  answer v1.1.0 "$case_dir/c1"
+  check "$1: not ready" log "$2"
+  check "$1: nothing merged, exit 3" bash -c "[ $rc = 3 ] && [ $(merges) = 0 ]"
+}
+finish() {
+  echo
+  if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
+  echo "all $total passed"
+  exit 0
+}
+# A lock that was offered no seed, so that friday-propagate offers them all.
+offered_nothing() { # <consumer>
+  local c="$case_dir/$1"
+  jq '.seeds_offered = []' "$c/.friday-lock.json" > "$case_dir/l" && cp "$case_dir/l" "$c/.friday-lock.json"
+  gq -C "$c" commit -qam "chore: a lock that was offered nothing" && gq -C "$c" push -q origin main
+}
+
+# --- what a review found -----------------------------------------------------
+# Only a passed conclusion, and only the newest run of a workflow's check.
+synced_case c1
+wf() { # <workflow> <name> <status> <conclusion> <started>
+  printf '{"__typename":"CheckRun","workflowName":"%s","name":"%s","status":"%s","conclusion":"%s","startedAt":"%s"}' "$@"
+}
+t1=2026-01-01T00:00:01Z t2=2026-01-01T00:00:02Z
+over "{\"statusCheckRollup\":[$(wf ci tests COMPLETED CANCELLED $t1),$(wf other tests COMPLETED FAILURE $t1),$(wf ci tests COMPLETED SUCCESS $t2)]}"
+refused "same name, other workflow" "checks did not pass: tests"
+over "{\"statusCheckRollup\":[$(wf ci tests COMPLETED SUCCESS $t1),$(wf ci tests COMPLETED FAILURE $t2)]}"
+refused "newest run failed" "checks did not pass: tests"
+over "{\"statusCheckRollup\":[$(wf ci tests COMPLETED SUCCESS $t1),$(wf ci tests QUEUED '' 0001-01-01T00:00:00Z)]}"
+refused "rerun not started" "checks still pending: tests"
+over "{\"statusCheckRollup\":[$(wf '' tests COMPLETED FAILURE $t1),$(wf '' tests COMPLETED SUCCESS $t2)]}"
+refused "no workflow name" "checks did not pass: tests"
+over "{\"statusCheckRollup\":[$(wf ci lint COMPLETED NEUTRAL $t1)]}"
+answer no "$case_dir/c1"
+check "neutral: ready" grep -q ' ready$' "$case_dir/run.log"
+over "{\"statusCheckRollup\":[$(wf ci tests COMPLETED CANCELLED $t1),$(wf ci tests COMPLETED SUCCESS $t2)]}"
+answer v1.1.0 "$case_dir/c1"
+check "superseded: merged" bash -c "[ $rc = 0 ] && [ -e '$GH_STATE/c1/merged' ]"
+
+# What was typed before the question does not answer it.
+synced_case c1
+PTY_EARLY=$'v1.1.0\n' answer "" "$case_dir/c1"
+check "typed ahead, a line: nothing merged, exit 3" bash -c "[ $rc = 3 ] && [ ! -e '$GH_STATE/c1/merged' ]"
+PTY_EARLY=v1.1 answer .0 "$case_dir/c1"
+check "typed ahead, part of a line: nothing merged, exit 3" bash -c "[ $rc = 3 ] && [ ! -e '$GH_STATE/c1/merged' ]"
+PTY_EARLY=$'yes\nv1' answer v1.1.0 "$case_dir/c1"
+check "typed ahead, then the tag at the question: merged" bash -c "[ $rc = 0 ] && [ -e '$GH_STATE/c1/merged' ]"
+
+# Standard output must be a terminal too.
+synced_case c1
+PTY_ANSWER=v1.1.0 PATH="$shim:$PATH" python3 -I "$root/pty.py" \
+  bash -c 'bash "$1" "$2" > "$3"' - "$kit/bin/friday-merge-syncs" "$case_dir/c1" "$case_dir/out" > "$case_dir/tty.log" 2>&1; rc=$?
+cp "$case_dir/out" "$case_dir/run.log"
+check "stdout redirected: nothing merged, exit 3, and said" \
+  bash -c "[ $rc = 3 ] && [ ! -e '$GH_STATE/c1/merged' ] && grep -q 'needs a terminal' '$case_dir/run.log'"
+
+# gh is told the repository, and GH_REPO reaches no call.
+synced_case c1
+set_origin c1 git@github-alias:owner/c1.git
+GH_REPO=someone/else answer no "$case_dir/c1"
+check "ssh alias: -R names the host behind it" grep -q -e '^pr list -R github.com/owner/c1 ' "$GH_STATE/c1/calls"
+check "GH_REPO: no gh call saw it" bash -c "! grep -qv -x unset '$GH_STATE/c1/env'"
+set_origin c1 ssh://git@ssh.github.com:443/owner/c1.git
+answer v1.1.0 "$case_dir/c1"
+check "ssh URL: merged, and every call names the repository" \
+  bash -c "[ $rc = 0 ] && ! grep -v '^pr create' '$GH_STATE/c1/calls' | grep '^pr ' | grep -qv -e ' -R github.com/owner/c1 '"
+synced_case c1
+git -C "$case_dir/c1" remote set-url origin "$case_dir/c1.git"
+answer v1.1.0 "$case_dir/c1"
+check "no repository in origin's URL: refused, exit 2" \
+  bash -c "[ $rc = 2 ] && grep -q 'names no repository' '$case_dir/run.log' && ! grep -q '^pr list' '$GH_STATE/c1/calls'"
+
+# Nothing from a consumer can steer the terminal; other text is shown.
+synced_case c1
+tamper c1 "printf 'a\302\233b\342\200\256c\342\201\246d\330\234e\342\200\217f\n\344\270\255\346\226\207\350\252\252\346\230\216\n' > notes.txt"
+answer no "$case_dir/c1"
+check "C1 and bidi controls: replaced" grep -qxF '+a?b?c?d?e?f' "$case_dir/run.log"
+check "Chinese text: shown as it is" grep -qxF '+中文說明' "$case_dir/run.log"
+
+# The lock: a change beyond the fields a sync writes is shown.
+synced_case c1
+tamper c1 "jq '.note = \"by hand\" | .friday.extra = 1' .friday-lock.json > t && mv t .friday-lock.json"
+answer no "$case_dir/c1"
+check "lock edit: listed beyond the sync" \
+  bash -c "grep -qx '  .friday-lock.json' '$case_dir/run.log' && grep -q 'ready; LOOK: 1 file' '$case_dir/run.log'"
+check "lock edit: its diff is shown" grep -q '^+.*"note": "by hand"' "$case_dir/run.log"
+
+# main changed the lock after the branch was cut.
+synced_case c1
+git clone -q "$case_dir/c1.git" "$case_dir/elsewhere"
+[ -d "$case_dir/elsewhere" ] && jq '.note = 1' "$case_dir/elsewhere/.friday-lock.json" > "$case_dir/l" \
+  && cp "$case_dir/l" "$case_dir/elsewhere/.friday-lock.json" \
+  && gq -C "$case_dir/elsewhere" commit -qam "lock" && git -C "$case_dir/elsewhere" push -q origin main
+refused "main moved the lock" "main changed .friday-lock.json since the branch was cut"
+
+# An offered seed is expected only as the release holds it.
+new_case; new_consumer c1; offered_nothing c1
+bump "$(m1 1)" v2; release v1.1.0; propagate "$case_dir/c1"
+check "offered seed: the branch adds it" git -C "$case_dir/c1.git" cat-file -e "$br:AGENTS.md"
+answer no "$case_dir/c1"
+check "offered seeds, as released: nothing beyond the sync" nolog LOOK
+tamper c1 "echo added-by-hand >> AGENTS.md"
+answer no "$case_dir/c1"
+check "offered seed, altered: listed, and it alone" \
+  bash -c "grep -qx '  AGENTS.md' '$case_dir/run.log' && grep -q 'ready; LOOK: 1 file' '$case_dir/run.log'"
+# PART=review stops here, to run these cases alone.
+[ "${PART:-all}" != review ] || finish
 
 # --- the happy path, and what a merge is -------------------------------------
 synced_case "my app" c2
@@ -207,7 +341,7 @@ answer v1.1.0 "$case_dir/my app" "$case_dir/c2"
 check "happy: exit 0" rc_is 0
 check "happy: both merged" bash -c "[ -e '$GH_STATE/my app/merged' ] && [ -e '$GH_STATE/c2/merged' ]"
 check "happy: squash, bound to the checked head" \
-  grep -qxF "pr merge 1 --squash --match-head-commit $head1 " "$GH_STATE/my app/calls"
+  grep -qxF "pr merge 1 -R github.com/owner/my-app --squash --match-head-commit $head1 " "$GH_STATE/my app/calls"
 check "happy: never --admin, --auto or --delete-branch" \
   bash -c "! grep -qE -e '--(admin|auto|delete-branch)' '$GH_STATE'/*/calls"
 check "happy: the table names the consumer, URL, head and ready" \
@@ -232,8 +366,9 @@ check "pipe: nothing merged, exit 3" bash -c "[ $rc = 3 ] && [ ! -e '$GH_STATE/c
 check "pipe: the table still prints, and the refusal says why" bash -c "grep -q ' ready$' '$case_dir/run.log' && grep -q 'needs a terminal' '$case_dir/run.log'"
 # A terminal on standard input and no /dev/tty. macOS opens /dev/tty for a
 # session given such a terminal, so the case cannot be made there.
-probe=$(PTY_MODE=no-ctty python3 -I "$root/pty.py" bash -c 'if { exec 3<>/dev/tty; } 2>/dev/null; then echo opened; fi' 2>&1)
-if [ "$probe" = opened ]; then
+PTY_MODE=no-ctty python3 -I "$root/pty.py" \
+  bash -c 'if { exec 3<>/dev/tty; } 2>/dev/null; then echo opened; else echo none; fi > "$1"' - "$root/probe" >/dev/null 2>&1
+if [ "$(cat "$root/probe")" != none ]; then
   echo "skip no /dev/tty: this system opens one for any terminal on standard input"
 else
   PTY_MODE=no-ctty answer v1.1.0 "$case_dir/c1"
@@ -246,11 +381,6 @@ done
 check "flags and pipes: gh was never asked to merge" none_merged
 
 # --- the files ---------------------------------------------------------------
-refused() { # <name> <text the reason must hold>
-  answer v1.1.0 "$case_dir/c1"
-  check "$1: not ready" log "$2"
-  check "$1: nothing merged, exit 3" bash -c "[ $rc = 3 ] && [ $(merges) = 0 ]"
-}
 synced_case c1; f=$(m1 2)
 tamper c1 "printf 'x' >> '$f'"
 refused "one byte" "managed files are not the release's: $f (differs)"
@@ -278,7 +408,6 @@ refused "main moved a managed file" "main changed $f since the branch was cut"
 
 # --- checks and mergeability -------------------------------------------------
 synced_case c1
-over() { printf '%s' "$1" > "$GH_STATE/c1/override.json"; }
 run_of() { printf '{"__typename":"CheckRun","name":"%s","status":"%s","conclusion":"%s"}' "$@"; }
 over '{"statusCheckRollup":[]}';                               refused "no checks" "no checks at all"
 over "{\"statusCheckRollup\":[$(run_of slow IN_PROGRESS '')]}"; refused "pending" "checks still pending: slow"
@@ -312,9 +441,7 @@ answer v1.0.1 "$case_dir/c1"
 check "same payload: in sync, and says which release the lock records" log "in sync (the lock records v1.0.0, which ships the same payload)"
 check "same payload: exit 0" rc_is 0
 # A seeds-only pull request is friday-propagate's sync branch for a release too.
-new_case; new_consumer c1
-jq '.seeds_offered = []' "$case_dir/c1/.friday-lock.json" > "$case_dir/l" && cp "$case_dir/l" "$case_dir/c1/.friday-lock.json"
-gq -C "$case_dir/c1" commit -qam "chore: a lock that was offered nothing" && gq -C "$case_dir/c1" push -q origin main
+new_case; new_consumer c1; offered_nothing c1
 propagate "$case_dir/c1"
 check "seeds only: friday-propagate made the seeds branch" git -C "$case_dir/c1.git" rev-parse -q --verify chore/friday-seeds-v1.0.0
 answer v1.0.0 "$case_dir/c1"
@@ -367,6 +494,4 @@ git -C "${kit:?}" switch -q -c side; bump "$(m1 1)" side; release v2.0.0; git -C
 answer v2.0.0 "$case_dir/c1"
 check "tag off main: exit 2, nothing merged" bash -c "[ $rc = 2 ] && grep -q 'is not on Friday.s main' '$case_dir/run.log' && [ $(merges) = 0 ]"
 
-echo
-if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
-echo "all $total passed"
+finish

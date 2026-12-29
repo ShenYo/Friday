@@ -737,11 +737,14 @@ one of them records the upstream producer. Do this in order:
 4. After the release pull request merges, pull `main` and cut an annotated tag
    on the commit on `main` that holds the slug edit (normally the release
    commit, which renames the changelog entry):
-   `git tag -a vX.Y.Z <commit> -F <file with the changelog entry>` (the tag's
+   `git tag -a vX.Y.Z <commit> --cleanup=verbatim -F <file with the changelog entry>` (the tag's
    message is the entry, as `docs/releases.md` says),
    then push only the tag: `git push origin vX.Y.Z`. Cutting and pushing a
    release tag is a person's step (`docs/releases.md`). The tag must be
-   annotated, on `main`, and the same tag object on `origin`.
+   annotated, on `main`, and the same tag object on `origin`. Once the fork
+   enables Actions, merging the release pull request does this step
+   (`docs/releases.md`). In a fork without any release tag, the required
+   `tests` check can stay red until the first one is on `origin`.
 5. Install from that checkout, for example `bash install.sh --check <target>`
    and then `bash install.sh <target>`.
 

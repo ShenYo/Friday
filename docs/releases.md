@@ -48,21 +48,68 @@ anything to take, and `friday-propagate` leaves the others alone.
 
 The release note is the entry for the release, in the file for its major version
 under [`docs/changelog/`](./changelog/), which [`CHANGELOG.md`](../CHANGELOG.md)
-links: what changed, and what a consumer must do. The release's pull request adds
-the entry, so it is reviewed with the change. The entry's heading is `## vX.Y.Z
-(YYYY-MM-DD)`, the date being the tag's own date in Taipei time (UTC+8); tag on the day the heading names, or correct the heading in a
-follow-up pull request. The
-annotated tag's message is that entry, and after the tag is pushed the GitHub Release is created from the tag,
-with the same text.
+links: what changed, and what a consumer must do. The entry's heading is
+`## vX.Y.Z (YYYY-MM-DD)`, the date being the day, in Taipei time (UTC+8), on
+which the release pull request was prepared or approved.
 
-Without `--cleanup=verbatim` Git drops every line that starts with `#`.
+### Cutting a release
+
+1. **Prepare the release pull request.** In the newest changelog file, rename
+   `## Unreleased` to the new heading. Change release documents only:
+   `docs/changelog/`, `CHANGELOG.md`, the two READMEs, the two adoption guides
+   and this file. CI ([`bin/release-tag check`](../bin/release-tag)) fails a pull
+   request that adds a release heading and changes anything else, or whose
+   heading is malformed, not first in the newest file, or not higher than every
+   one before it.
+2. **The owner approves it. That is the decision to release**: merging it
+   publishes, with nothing left to confirm. Merge it with squash or a merge
+   commit. A rebase merge of a release pull request with several commits
+   releases nothing: the run on the last one only warns.
+3. **The [`Release`](../.github/workflows/release.yml) workflow does the rest.**
+   On the push to `main` it makes the annotated tag on the merged commit, with
+   the entry as its message, pushes that one tag, and creates the GitHub Release
+   with the same text. A push whose newest file has `## Unreleased` on top, or a
+   version that was in the changelog before the push, releases nothing.
+4. **See that it worked.** The run is green, and the release is there:
+
+   ```sh
+   gh run list --workflow release.yml --limit 3
+   gh release view vX.Y.Z
+   ```
+
+   Then carry it to the consumers: `bin/friday-propagate <consumer>...`.
+
+**When the run fails**, read its log. It never moves, deletes or forces a tag,
+so after a passing fault run it again (`gh run rerun <run-id> --failed`): it
+creates what is missing. Run it again for the release commit even when later
+commits have reached `main`: a later run never cuts that release. It warns that
+the version has no tag only while that version is on top; with `## Unreleased`
+above it, it says there is nothing to release, without a warning.
+
+Until the tag is out, a pull request with `## Unreleased` on top can fail
+`seed-changes`, and so `tests`, when the release changed a seed: the check still
+compares with the release before. Do not add a Seed changes section for it. Get
+the tag out, then run the pull request's checks again.
+
+Where the workflow cannot do it, do it by hand:
 
 ```sh
 git tag -a vX.Y.Z <commit> --cleanup=verbatim -F <file with the entry>
 git push origin vX.Y.Z
 gh release create vX.Y.Z --notes-from-tag
-bin/friday-propagate <consumer>...
 ```
+
+Without `--cleanup=verbatim` Git drops every line that starts with `#`.
+
+**A maintenance release of an older major** is cut by hand. Put the new heading
+first in that major's file, above its newest, in a release pull request;
+`check` accepts it when it is higher than every version of that file, and the
+workflow does not publish it. After merging, run the commands above on the
+merged commit.
+
+A fork gets the workflow too, and it runs once the fork enables Actions. The
+approval in step 2 is a gate only where the default branch requires it; without
+that, whoever merges releases.
 
 `install.sh` installs a release the same way: by default the highest release
 tag on `origin`, chosen and checked as below, or the one named with
@@ -80,7 +127,8 @@ checkpoints
 an agent pushes a tag, including through `--tags` or `--follow-tags`, or
 publishes a release, only when the user names the tag and its commit in the
 current turn. Neither Friday's guard nor `pre-push` checks it; it is enforced
-by instruction.
+by instruction. The workflow is not an agent: it releases what the owner
+approved.
 
 `bin/friday-propagate` carries only releases: the highest tag of the exact form
 `vX.Y.Z` on `origin` by default (listed with one `git ls-remote --tags origin`,

@@ -175,7 +175,7 @@ terminal, with your own `gh` login; an agent does not run it. Read the pull
 requests first: typing the release tag is your approval of them.
 
 ```sh
-bin/friday-merge-syncs ~/Github_Folks/pet_care ~/Desktop/Finance_App_Project
+bin/friday-merge-syncs <consumer>...
 bin/friday-merge-syncs --tag vX.Y.Z <consumer>...
 ```
 

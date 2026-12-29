@@ -2,8 +2,8 @@
 
 > **中文摘要**：這是 Friday 的 release note 導引。條目依大版號分檔，放在
 > [`docs/changelog/`](./docs/changelog/)，最新的在每個檔案的最上面；這個檔案只留規則和各版本檔的連結。
-> release 的 pull request 把 `Unreleased` 的條目改名為「版號 + 日期」，日期是 tag 當天的台北時間（UTC+8）；
-> annotated tag 的訊息就是該條目，GitHub Release 由 tag 建立，文字相同。PATCH 一行即可；MINOR 與 MAJOR
+> release 的 pull request 把 `Unreleased` 的條目改名為「版號 + 日期」，日期是該 pull request 準備或核准當天的
+> 台北時間（UTC+8）；merge 後由 workflow 建立 annotated tag（訊息就是該條目）與 GitHub Release，文字相同。PATCH 一行即可；MINOR 與 MAJOR
 > 要寫改了什麼、為什麼、consumer 必須做什麼。release 若改了 seed（consumer 自有的檔案），條目必須有固定格式的
 > `### Seed changes` 段落（四個欄位：Capability、Who is affected、Action、Check），由 `bin/friday-seed-check` 檢查，
 > `friday-propagate` 也會把它帶進 pull request 內文。`Required` 標記若會落到錯的 seed，`friday-seed-check` 也會擋下。
@@ -20,10 +20,10 @@ How entries are written:
 - A change that a release will carry is added under `## Unreleased` as it merges, at the
   top of the file for the major it will be released in (the newest, unless it is a
   maintenance release of an older major). The release's pull request renames that section to
-  `## vX.Y.Z (YYYY-MM-DD)`, so the entry is reviewed with the release. The date is the
-  tag's own date in Taipei time (UTC+8). Tag on the Taipei day the heading names; if the tag lands on another day, correct the heading in a follow-up pull request.
-- The annotated tag's message is that entry, and the GitHub Release is created from the
-  tag with the same text (see [Releases](./docs/releases.md#releases)).
+  `## vX.Y.Z (YYYY-MM-DD)`, so the entry is reviewed with the release. The date is the day, in
+  Taipei time (UTC+8), on which that pull request was prepared or approved.
+- The annotated tag's message is that entry, and the GitHub Release has the same text. Merging
+  the release's pull request makes both (see [Releases](./docs/releases.md#releases)).
 - A PATCH entry may be one line. A MINOR or MAJOR entry says what changed, why, and what
   a consumer must do.
 - A release that starts a new major version moves `## Unreleased` out of the old file to the

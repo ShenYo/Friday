@@ -32,6 +32,7 @@ jobs:
           - auto-merge-hook
           - check-auto-merge
           - friday-lock
+          - friday-merge-syncs
           - friday-propagate
           - friday-seed-check
           - friday-status
@@ -101,7 +102,7 @@ jobs:
         run: |
           shellcheck --version | head -2
           shellcheck --severity=error \
-            .github/run-suite.sh install.sh bin/friday-lock bin/friday-propagate bin/friday-seed-check tests/*.sh tests/lib/*.sh \
+            .github/run-suite.sh install.sh bin/friday-lock bin/friday-merge-syncs bin/friday-propagate bin/friday-seed-check tests/*.sh tests/lib/*.sh \
             payload/.agents/hooks/*.sh payload/.agents/bin/*.sh payload/.agents/bin/check-auto-merge payload/.agents/bin/friday-check payload/.agents/bin/friday-sync payload/.agents/githooks/*
 
   gitleaks:

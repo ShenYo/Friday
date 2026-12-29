@@ -62,6 +62,7 @@ git tag -a vX.Y.Z <commit> --cleanup=verbatim -F <file with the entry>
 git push origin vX.Y.Z
 gh release create vX.Y.Z --notes-from-tag
 bin/friday-propagate <consumer>...
+bin/friday-merge-syncs <consumer>...   # a person, after reading the pull requests
 ```
 
 `install.sh` installs a release the same way: by default the highest release

@@ -39,7 +39,8 @@ set -euo pipefail
 # under pipefail the writer dies of SIGPIPE and the match reads as none. A
 # here-string needs a temporary file, and when bash cannot make one the match
 # reads as none too. POSIX mode, which POSIXLY_CORRECT in the environment turns
-# on, cannot parse a process substitution.
+# on, cannot parse a process substitution. The writer's stderr is dropped:
+# where SIGPIPE is ignored, bash reports a write that `grep -q` did not wait for.
 set +o posix
 
 block() {
@@ -110,12 +111,12 @@ case "$tool_name" in
     first_line=${patch%%$'\n'*}
     last_line=${patch##*$'\n'}
     if [ "$first_line" != '*** Begin Patch' ] \
-      || ! grep -Eq '^\*\*\* (Add|Update|Delete) File: .+$' < <(printf '%s\n' "$patch") \
+      || ! grep -Eq '^\*\*\* (Add|Update|Delete) File: .+$' < <(printf '%s\n' "$patch" 2>/dev/null) \
       || [ "$last_line" != '*** End Patch' ]; then
       block "apply_patch payload was not a framed patch with a usable target; refusing it."
     fi
-    if grep -Eq '^\*\*\* (Add|Update) File: .+$' < <(printf '%s\n' "$patch") \
-      && ! grep -Eqv '^\*\*\* (Begin Patch|End Patch|(Add|Update|Delete) File: .+)$|^$' < <(printf '%s\n' "$patch"); then
+    if grep -Eq '^\*\*\* (Add|Update) File: .+$' < <(printf '%s\n' "$patch" 2>/dev/null) \
+      && ! grep -Eqv '^\*\*\* (Begin Patch|End Patch|(Add|Update|Delete) File: .+)$|^$' < <(printf '%s\n' "$patch" 2>/dev/null); then
       block "apply_patch Add/Update payload did not contain diff, hunk, or content; refusing it."
     fi
     target_paths=$(printf '%s\n' "$patch" \

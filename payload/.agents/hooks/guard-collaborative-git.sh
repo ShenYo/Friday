@@ -6,7 +6,8 @@ set -euo pipefail
 # under pipefail the writer dies of SIGPIPE and the match reads as none. A
 # here-string needs a temporary file, and when bash cannot make one the match
 # reads as none too. POSIX mode, which POSIXLY_CORRECT in the environment turns
-# on, cannot parse a process substitution.
+# on, cannot parse a process substitution. The writer's stderr is dropped:
+# where SIGPIPE is ignored, bash reports a write that `grep -q` did not wait for.
 set +o posix
 
 block() {
@@ -50,17 +51,17 @@ case "$tool_name" in
     first_line=${patch%%$'\n'*}
     last_line=${patch##*$'\n'}
     if [ "$first_line" != '*** Begin Patch' ] \
-      || ! grep -Eq '^\*\*\* (Add|Update|Delete) File: .+$' < <(printf '%s\n' "$patch") \
+      || ! grep -Eq '^\*\*\* (Add|Update|Delete) File: .+$' < <(printf '%s\n' "$patch" 2>/dev/null) \
       || [ "$last_line" != '*** End Patch' ]; then
       block "apply_patch payload was not a framed patch with a usable target; refusing it."
     fi
 
-    if grep -Eq '^\*\*\* Delete File: .+$' < <(printf '%s\n' "$patch"); then
+    if grep -Eq '^\*\*\* Delete File: .+$' < <(printf '%s\n' "$patch" 2>/dev/null); then
       block "deleting a file with apply_patch is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to delete it directly."
     fi
 
-    if grep -Eq '^\*\*\* (Add|Update) File: .+$' < <(printf '%s\n' "$patch") \
-      && ! grep -Eqv '^\*\*\* (Begin Patch|End Patch|(Add|Update|Delete) File: .+)$|^$' < <(printf '%s\n' "$patch"); then
+    if grep -Eq '^\*\*\* (Add|Update) File: .+$' < <(printf '%s\n' "$patch" 2>/dev/null) \
+      && ! grep -Eqv '^\*\*\* (Begin Patch|End Patch|(Add|Update|Delete) File: .+)$|^$' < <(printf '%s\n' "$patch" 2>/dev/null); then
       block "apply_patch Add/Update payload did not contain diff, hunk, or content; refusing it."
     fi
 
@@ -224,7 +225,7 @@ fi
 repo_edit="(^|[[:space:];|&\\/])gh${gh_flags}[[:space:]]+repo${gh_flags}[[:space:]]+(edit|archive|unarchive|rename)([[:space:];|&]|\$)"
 check_repo_edit() {  # <text>
   local status=0
-  grep -Eq "$repo_edit" < <(printf '%s\n' "$1") || status=$?
+  grep -Eq "$repo_edit" < <(printf '%s\n' "$1" 2>/dev/null) || status=$?
   case $status in
     0) block "'$command' is refused: 'gh repo edit', 'archive', 'unarchive' and 'rename' change repository settings, and a person changes repository settings. Ask the user to run it. If it is only text, put the text in a file and pass the file with --body-file or -F." ;;
     1) ;;
@@ -260,7 +261,7 @@ raw_patterns=(
   "GIT_CONFIG_KEY_[0-9]+=[^;|&]*[cC][oO][rR][eE]\\.[hH][oO][oO][kK][sS][pP][aA][tT][hH]"
 )
 for pattern in "${raw_patterns[@]}"; do
-  if grep -Eq "$pattern" < <(printf '%s\n' "$command"); then
+  if grep -Eq "$pattern" < <(printf '%s\n' "$command" 2>/dev/null); then
     block "'$command' would disable the commit-time Git hooks, which is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
   fi
 done
@@ -308,9 +309,9 @@ fi
 
 clean_pattern="git[[:space:]]([^;|&]*[[:space:]])?clean([[:space:];|&]|\$)"
 for pattern in "${blocked_patterns[@]}"; do
-  if grep -Eq "$pattern" < <(printf '%s\n' "$scan_command"); then
+  if grep -Eq "$pattern" < <(printf '%s\n' "$scan_command" 2>/dev/null); then
     if [ "$pattern" = "$clean_pattern" ]; then
-      words=$(grep -Eo "$pattern" < <(printf '%s\n' "$scan_command")) \
+      words=$(grep -Eo "$pattern" < <(printf '%s\n' "$scan_command" 2>/dev/null)) \
         || block "cannot search the command; refusing it."
       # Cut first: trimming a long text takes bash 3.2 seconds.
       words=${words:0:200}
@@ -335,7 +336,7 @@ for pattern in \
   "git[[:space:]][^;|&]*tag[[:space:]]+(-d|--delete)([[:space:];|&]|\$)" \
   "git[[:space:]][^;|&]*worktree[[:space:]]+remove([[:space:];|&]|\$)" \
   "git[[:space:]][^;|&]*remote[[:space:]]+(remove|set-url)([[:space:];|&]|\$)"; do
-  if grep -Eq "$pattern" < <(printf '%s\n' "$scan_command"); then recoverable=true; fi
+  if grep -Eq "$pattern" < <(printf '%s\n' "$scan_command" 2>/dev/null); then recoverable=true; fi
 done
 
 # A flag's value can be one word to the shell and several to the patterns, as in
@@ -372,7 +373,7 @@ check_gh_rewritten() {  # <text>
     copy_scan=$(printf '%s' "$flags_copy" | sed -e "s/'[^']*'/QUOTED/g" -e 's/"[^"]*"/QUOTED/g') \
       || block "cannot read the command; refusing it."
     for pattern in "${gh_patterns[@]}"; do
-      if grep -Eq "$pattern" < <(printf '%s\n' "$copy_scan"); then
+      if grep -Eq "$pattern" < <(printf '%s\n' "$copy_scan" 2>/dev/null); then
         block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
       fi
     done
@@ -636,7 +637,7 @@ if ! [[ $bare =~ git|GIT|gh|rm|find ]]; then
   [[ $command =~ \$ ]] || exit 0
   status=0
   grep -Eq '(push|reset|stash|worktree|branch)[^;|&]*[[:space:]](-[[:alpha:]]*[dDf]|--(force|fo|hard|de|m|keep|pru|no-veri)|:|\+|drop|clear|remove)' \
-    < <(printf '%s\n' "$bare") || status=$?
+    < <(printf '%s\n' "$bare" 2>/dev/null) || status=$?
   [ "$status" -ne 1 ] || exit 0
 fi
 # sed puts each character that means something to the shell on a line of its own,
@@ -752,7 +753,7 @@ if [[ $plain_copy =~ \$ ]]; then
 fi
 search_copy() {  # <text>
   local status=0
-  grep -Eq "${split_args[@]}" < <(printf '%s\n' "$1") || status=$?
+  grep -Eq "${split_args[@]}" < <(printf '%s\n' "$1" 2>/dev/null) || status=$?
   case $status in
     0) block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly." ;;
     1) ;;
@@ -801,7 +802,7 @@ search_spelled() {  # <text>
     text=$(printf '%s\n' "$text" | sed -E "s#$help_asked#\\1help\\5#g") \
       || block "cannot read the command; refusing it."
   fi
-  grep -Eq "$spelled_any" < <(printf '%s\n' "$text") || status=$?
+  grep -Eq "$spelled_any" < <(printf '%s\n' "$text" 2>/dev/null) || status=$?
   case $status in
     0) ;;
     1) return 0 ;;
@@ -809,7 +810,7 @@ search_spelled() {  # <text>
   esac
   # Something matched; search again, rule by rule, for what to say.
   for ((i = 0; i < ${#spelled[@]}; i += 2)); do
-    if grep -Eq "${git_global}${spelled[i]}" < <(printf '%s\n' "$text"); then
+    if grep -Eq "${git_global}${spelled[i]}" < <(printf '%s\n' "$text" 2>/dev/null); then
       block "'$command' is permanently agent-prohibited by the collaborative Git safety boundary: ${spelled[i + 1]}"
     fi
   done
@@ -832,7 +833,7 @@ if [[ $plain_copy =~ restore|checkout ]]; then
   discards=$(grep -Eo \
     -e "${git_global}(restore([[:space:]][^;|&]*)?|checkout${rest}(--[[:space:]]+${word}|\.)[^;|&]*)" \
     -e "(^|[^[:alnum:]_-])xargs([[:space:]][^;|&]*)?${git_global}checkout${rest}--[[:space:]]*([;|&]|\$)" \
-    < <(printf '%s\n' "$plain_copy")) || status=$?
+    < <(printf '%s\n' "$plain_copy" 2>/dev/null)) || status=$?
   [ "$status" -le 1 ] || block "cannot search the command; refusing it."
   if [ -n "$discards" ]; then
     status=0
@@ -840,7 +841,7 @@ if [[ $plain_copy =~ restore|checkout ]]; then
       -e "restore([[:space:]]+${no_worktree})*[[:space:]]+(--st[aged]*|-[mpq]*S[Smpq]*(s[^[:space:]]*)?)([[:space:]]+${no_worktree})*[[:space:]]*\$" \
       -e "restore[[:space:]]+(-h|--help)[[:space:]]*\$" \
       -e "(restore|checkout)[[:space:]](.*[[:space:]])?--(ours|theirs)[[:space:]]" \
-      < <(printf '%s\n' "$discards") || status=$?
+      < <(printf '%s\n' "$discards" 2>/dev/null) || status=$?
     [ "$status" -eq 1 ] \
       || block "'$command' would overwrite uncommitted changes, which is permanently agent-prohibited by the collaborative Git safety boundary. Ask the user to run it directly."
   fi
@@ -865,7 +866,7 @@ candidate_patterns=(
 harmless='([0-9]?>&[0-9]+|[0-9]?[<>]&-|(&|[0-9]?)>>?[[:space:]]*/dev/null)'
 segments=$(printf '%s\n' "$plain_copy" | tr ';|&' '\n\n\n') || block "cannot read the command; refusing it."
 status=0
-grep -Eq "${candidate_patterns[@]}" < <(printf '%s\n' "$segments") || status=$?
+grep -Eq "${candidate_patterns[@]}" < <(printf '%s\n' "$segments" 2>/dev/null) || status=$?
 [ "$status" -le 1 ] || block "cannot search the command; refusing it."
 if [ "$status" -eq 1 ] && ! "$recoverable"; then
   exit 0
@@ -914,13 +915,13 @@ operations=''
 for ((i = 0; i < ${#forms[@]}; i += 2)); do
   pattern="${git_plain}${forms[i + 1]}${b}*\$"
   plain+=(-e "$pattern")
-  if grep -Eq "$pattern" < <(printf '%s\n' "$typed"); then
+  if grep -Eq "$pattern" < <(printf '%s\n' "$typed" 2>/dev/null); then
     operations="${operations:+$operations, }${forms[i]}"
   fi
 done
 [ -n "$operations" ] || block "$unclear"
 status=0
-grep -Evq "${plain[@]}" < <(printf '%s\n' "$typed") || status=$?
+grep -Evq "${plain[@]}" < <(printf '%s\n' "$typed" 2>/dev/null) || status=$?
 [ "$status" -eq 1 ] || block "$unclear"
 
 jq -cn --arg reason "This would $operations. Agent: before calling it again, state the intent, why it is needed and what you checked. Person: allow it only if that is what you want." \

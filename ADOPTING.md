@@ -743,7 +743,8 @@ one of them records the upstream producer. Do this in order:
    release tag is a person's step (`docs/releases.md`). The tag must be
    annotated, on `main`, and the same tag object on `origin`. Once the fork
    enables Actions, merging the release pull request does this step
-   (`docs/releases.md`).
+   (`docs/releases.md`). In a fork without any release tag, the required
+   `tests` check can stay red until the first one is on `origin`.
 5. Install from that checkout, for example `bash install.sh --check <target>`
    and then `bash install.sh <target>`.
 

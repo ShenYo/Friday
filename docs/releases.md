@@ -85,6 +85,12 @@ creates what is missing. Run it again for the release commit even when later
 commits have reached `main`: a later run never cuts that release. It warns that
 the version has no tag only while that version is on top; with `## Unreleased`
 above it, it says there is nothing to release, without a warning.
+
+Until the tag is out, a pull request with `## Unreleased` on top can fail
+`seed-changes`, and so `tests`, when the release changed a seed: the check still
+compares with the release before. Do not add a Seed changes section for it. Get
+the tag out, then run the pull request's checks again.
+
 Where the workflow cannot do it, do it by hand:
 
 ```sh
